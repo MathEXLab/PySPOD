@@ -27,15 +27,7 @@ jobs:
         mpi:
           - mpich
           - openmpi
-        py:
-          - "3.8"
-          - "3.9"
-          - "3.10"
-          - "3.11"
-          - "3.12"
-        exclude:
-          - os: macos-latest
-            py: "3.8"
+        py: &supported-python ["3.11", "3.12", "3.13", "3.14"]
 
     steps:
     - name: Configure hostname
@@ -57,7 +49,7 @@ jobs:
         architecture: ${{ startsWith(matrix.os, 'macos-') && 'arm64' || 'x64' }}
 
     - name: Install
-      run: python -m pip install .[mpi,test,ai] pytest-cov
+      run: python -m pip install '.[mpi,test]'
 
     - name: Test mpiexec_pod
       run: mpiexec -n 2 python -m coverage run tests/test_pod_parallel.py
@@ -86,6 +78,7 @@ jobs:
         verbose: true
 
   test-no-mpi:
+    continue-on-error: ${{ matrix.py == '3.15' }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 120
     strategy:
@@ -94,9 +87,11 @@ jobs:
         os:
           - ubuntu-latest
           - macos-latest
-        py:
-          - "3.11"
-          - "3.12"
+        py: *supported-python
+        include:
+          # Exercise Python 3.15 while binary dependencies catch up.
+          - os: ubuntu-latest
+            py: "3.15"
 
     steps:
 
@@ -109,8 +104,50 @@ jobs:
         python-version: ${{ matrix.py }}
         architecture: ${{ startsWith(matrix.os, 'macos-') && 'arm64' || 'x64' }}
 
+    - name: Install HDF5 headers for the h5py source build
+      if: matrix.py == '3.15'
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends libhdf5-dev pkg-config
+
     - name: Install
-      run: python -m pip install .[test,ai]
+      run: python -m pip install '.[test]'
 
     - name: Test package
       run: python -m pytest -v tests/
+
+  test-emulation:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        # Cover the supported endpoints on Linux and Apple Silicon on macOS.
+        include:
+          - {os: ubuntu-latest, py: "3.11"}
+          - {os: ubuntu-latest, py: "3.14"}
+          - {os: macos-latest, py: "3.12"}
+
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v7
+
+    - name: Use Python ${{ matrix.py }}
+      uses: actions/setup-python@v7
+      with:
+        python-version: ${{ matrix.py }}
+        architecture: ${{ startsWith(matrix.os, 'macos-') && 'arm64' || 'x64' }}
+
+    - name: Install
+      run: python -m pip install '.[test,ai]'
+
+    - name: Test TensorFlow emulation
+      run: python -m pytest --cov=pyspod --cov-report=xml -v tests/test_emulation.py
+
+    - name: Upload emulation coverage
+      if: runner.os == 'Linux' && matrix.py == '3.14'
+      uses: codecov/codecov-action@v7
+      with:
+        token: ${{ secrets.CODECOV_TOKEN }}
+        files: ./coverage.xml
+        fail_ci_if_error: false

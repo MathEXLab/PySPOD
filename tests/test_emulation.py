@@ -13,6 +13,11 @@ CF  = os.path.realpath(__file__)
 CFD = os.path.dirname(CF)
 sys.path.append(os.path.join(CFD,'../'))
 
+# Allow the core test suite to run without the optional AI extra.
+if __name__ != "__main__":
+    import pytest
+    pytest.importorskip("tensorflow")
+
 # Import library specific modules
 from pyspod.pod.standard  import Standard as pod_standard
 from pyspod.spod.standard import Standard as spod_standard
