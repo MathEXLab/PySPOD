@@ -1,4 +1,4 @@
-<p align="center">
+<p>
   <a href="http://MathEXLab.github.io/PySPOD/" target="_blank" >
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/MathEXLab/PySPOD/main/readme/logo-dark.svg">
