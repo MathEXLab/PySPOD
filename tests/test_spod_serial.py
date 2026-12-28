@@ -22,6 +22,73 @@ import pyspod.utils.io       as utils_io
 import pyspod.utils.postproc as post
 
 
+def test_standard_gram_precision():
+    """Recover a small off-diagonal entry even with single-precision blocks."""
+    eps = 2.0 ** -13
+    q = np.array([[1, 1 + eps], [1, -1]], dtype=np.complex64)
+    model = spod_standard(params=dict(n_dft=8, n_space_dims=1, n_variables=1,
+                                      time_step=1, dtype='single'))
+    model._n_freq = 1
+    model._n_blocks = 2
+    model._weights = np.array([[1 - eps], [1]], dtype=np.float32)
+    gram = model._compute_gram_matrices({0: q})
+    # The weighted product is ((1 - eps) * (1 + eps) - 1) / 2.
+    assert gram.dtype == np.complex64
+    assert gram[0, 0, 1] == -(eps ** 2) / 2
+    np.testing.assert_array_equal(gram[0], gram[0].conj().T)
+
+
+def test_standard_gram_multiple_chunks():
+    """Preserve cancellation between the first chunk and a one-row tail."""
+    eps = 2.0 ** -13
+    q = np.array([[1, 1j * (1 + eps)], [0, 2], [1, 0], [0, 1], [1, -1j]],
+                 dtype=np.complex64)
+    model = spod_standard(params=dict(n_dft=8, n_space_dims=1, n_variables=1,
+                                      time_step=1, dtype='single'))
+    model._n_freq = 2
+    model._n_blocks = 2
+    model._weights = np.array([[1 - eps], [1], [2], [3], [1]], dtype=np.float32)
+    blocks = {0: q, 1: q.conj()}
+    gram = model._compute_gram_matrices(blocks, chunk_size=2)
+
+    # The small imaginary part is lost if any partial sum is rounded early.
+    assert gram.dtype == np.complex64
+    assert gram.shape == (2, 2, 2)
+    np.testing.assert_allclose(gram[:, 0, 1], np.array([-1j, 1j]) * eps**2 / 2,
+                               rtol=1e-6, atol=0)
+    for f, values in blocks.items():
+        wide = values.astype(np.complex128)
+        reference = wide.conj().T @ (wide * model._weights) / 2
+        np.testing.assert_allclose(gram[f], reference, rtol=1e-6, atol=1e-14)
+
+
+def test_orthogonality_precision(monkeypatch):
+    """The final dot product can cancel even for single-precision modes."""
+    eps = 2.0 ** -13
+    weights = np.array([1 - eps, 1], dtype=np.float32)
+    modes = np.array([[1, 1 + eps], [1, -1]], dtype=np.complex64)
+    params = dict(n_space_dims=1, n_variables=1, n_freq=1, n_modes_save=2)
+    monkeypatch.setattr(utils_spod, '_get_required_data',
+                        lambda path: (params, {'freq': [0]}, weights))
+    monkeypatch.setattr(post, 'get_modes_at_freq', lambda path, freq_idx: modes)
+
+    def check():
+        return utils_spod.check_orthogonality(
+            '.', mode_idx1=[0], mode_idx2=[1], freq_idx=[0], dtype='single')
+
+    # (1 - eps) * (1 + eps) - 1 loses its entire residual in float32.
+    flag, value = check()
+    assert flag
+    assert value.dtype == np.complex64
+    np.testing.assert_array_equal(value, [[-eps ** 2]])
+
+    # A purely imaginary overlap must also fail the orthogonality check.
+    modes[:, 1] = [0, 1j]
+    flag, value = check()
+    assert not flag
+    np.testing.assert_array_equal(value, [[1j]])
+
+
 def test_standard_fullspectrum():
     ## -------------------------------------------------------------------
     data_file = os.path.join(CFD,'./data', 'fluidmechanics_data.mat')
