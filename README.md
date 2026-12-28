@@ -21,6 +21,8 @@
 
 *A Python package for spectral proper orthogonal decomposition (SPOD), which extracts the coherent structures of time-resolved data at each frequency, and runs in parallel on large machines.*
 
+---
+
 ## What do we implement?
 
 In this package we implement two versions of SPOD, both available as **parallel and distributed** (i.e. they can run on multiple cores/nodes on large-scale HPC machines) via [mpi4py](https://github.com/mpi4py/mpi4py): 
