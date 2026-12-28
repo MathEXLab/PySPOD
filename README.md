@@ -1,6 +1,9 @@
 <p align="center">
   <a href="http://MathEXLab.github.io/PySPOD/" target="_blank" >
-    <img alt="Python Spectral Proper Orthogonal Decomposition" src="https://github.com/MathEXLab/PySPOD/blob/main/readme/PySPOD_logo2.png?raw=true" width="200" />
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/MathEXLab/PySPOD/main/readme/logo-dark.svg">
+      <img alt="PySPOD, Python Spectral Proper Orthogonal Decomposition, a MathEXLab package" src="https://raw.githubusercontent.com/MathEXLab/PySPOD/main/readme/logo.svg" height="72" />
+    </picture>
   </a>
 </p>
 
