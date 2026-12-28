@@ -187,19 +187,32 @@ class Standard(Base):
             Q_blk_hat = (self._win_weight / self._n_dft) * np.fft.fft(Q_blk, axis=0)[0:self._n_freq,:]
         return Q_blk_hat, offset
 
+    def _compute_gram_matrices(self, Q_hats, chunk_size=4096):
+        """Form weighted block Gram matrices, rounding only after the MPI sum."""
+        n_blocks = self._n_blocks
+        M = np.zeros((self._n_freq, n_blocks, n_blocks), dtype=np.complex128)
+        for f in range(self._n_freq):
+            Q = Q_hats[f]
+            if Q.dtype == np.complex128:
+                M[f] = Q.conj().T @ (Q * self._weights) / n_blocks
+                continue
+
+            # Widen before weighting to preserve small residuals after
+            # cancellation. Bound the temporary arrays by the chunk size.
+            for start in range(0, Q.shape[0], chunk_size):
+                rows = slice(start, start + chunk_size)
+                block = Q[rows].astype(np.complex128)
+                M[f] += block.conj().T @ (block * self._weights[rows])
+            M[f] /= n_blocks
+        M = utils_par.allreduce(data=M, comm=self._comm)
+        return M.astype(self._complex, copy=False)
+
     def _compute_standard_spod(self, Q_hats):
-        '''Compute standard SPOD.'''
+        """Compute standard SPOD."""
 
         comm = self._comm
-        # compute inner product in frequency space, for given frequency
         st = time.time()
-        M = [None]*self._n_freq
-        for f in range(0,self._n_freq):
-            Q_hat_f = np.squeeze(Q_hats[f])
-            M[f] = Q_hat_f.conj().T @ (Q_hat_f * self._weights) / self._n_blocks
-        del Q_hat_f
-        M = np.stack(M)
-        M = utils_par.allreduce(data=M, comm=self._comm)
+        M = self._compute_gram_matrices(Q_hats)
         self._pr0(f'- M computation: {time.time() - st} s.')
         st = time.time()
 

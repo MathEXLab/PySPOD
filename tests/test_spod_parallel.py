@@ -438,7 +438,8 @@ def test_standard_freq_utils_compute():
         assert((np.max(np.abs(modes_at_freq))<0.1874697574930+tol2) and \
                (np.max(np.abs(modes_at_freq))>0.1874697574930-tol2))
         assert(flag1==True); assert(np.abs(o1)<1e-15)
-        assert(flag2==True); assert((np.abs(o2)<1e-7 )and(np.abs(o2)>1e-9 ))
+        assert flag2
+        assert np.abs(o2) < 1e-7
         assert(flag3==True); assert((np.abs(o3)<1.001 )and(np.abs(o3)>0.999 ))
         ## transform
         # print(f'{np.real(np.min(coeffs)) = :}')
@@ -651,7 +652,8 @@ def test_streaming_freq():
         assert((np.max(np.abs(modes_at_freq))<0.17575077060057+tol2) and \
                (np.max(np.abs(modes_at_freq))>0.17575077060057-tol2))
         assert(flag1==True); assert(np.abs(o1)<1e-15)
-        assert(flag2==True); assert((np.abs(o2)<1e-7 )and(np.abs(o2)>1e-9 ))
+        assert flag2
+        assert np.abs(o2) < 1e-7
         assert(flag3==True); assert((np.abs(o3)<1.001 )and(np.abs(o3)>0.999 ))
         ## transform
         # print(f'{np.real(np.min(recons)) = :}')

@@ -65,13 +65,14 @@ def check_orthogonality(results_dir, mode_idx1, mode_idx2,
     st = time.time()
 
     ## perform orthogonality check
-    O = phir1.conj().T @ (weights * phir2)
-    O = utils_par.allreduce(data=O, comm=comm)
+    # Cancellation makes single-precision dot products sensitive to BLAS
+    # reduction order. Widen only the selected columns through the MPI sum.
+    weighted = np.multiply(weights, phir2, dtype=np.complex128)
+    O = phir1.conj().T @ weighted
+    O = utils_par.allreduce(data=O, comm=comm).astype(dt_complex, copy=False)
     tol = 2e-6
-    if mode_idx1 == mode_idx2:
-        ortho_check = ((O < 1+tol) and (O>1-tol))
-    else:
-        ortho_check = ((O < 0+tol) and (O>0-tol))
+    target = 1 if mode_idx1 == mode_idx2 else 0
+    ortho_check = np.abs(O - target) < tol
     utils_par.barrier(comm)
     return ortho_check, O
 
