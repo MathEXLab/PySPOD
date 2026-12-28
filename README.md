@@ -8,32 +8,18 @@
 </p>
 
 <p align="center">
-  <a href="https://doi.org/10.21105/joss.02862" target="_blank">
-    <img alt="JOSS Paper" src="https://joss.theoj.org/papers/10.21105/joss.02862/status.svg">
-  </a>
-
-  <a href="https://github.com/MathEXLab.github.io/PySPOD/LICENSE" target="_blank">
-    <img alt="Software License" src="https://img.shields.io/badge/license-MIT-brightgreen.svg?style=flat-square">
-  </a>
-
-  <a href="https://badge.fury.io/py/pyspod">
-    <img src="https://badge.fury.io/py/pyspod.svg" alt="PyPI version" height="18">
-  </a>
-
-  <a href="https://github.com/MathEXLab/PySPOD/actions/workflows/continuous-integration.yml" target="_blank">
-    <img alt="Build Status" src="https://github.com/MathEXLab/PySPOD/actions/workflows/continuous-integration.yml/badge.svg?branch=main">	  
-  </a>
-
-  <a href="https://codecov.io/gh/MathEXLab/PySPOD" > 
-    <img src="https://codecov.io/gh/MathEXLab/PySPOD/graph/badge.svg?token=JWA0OIMK2J"/> 
-  </a>
-
-  <a href="https://www.codacy.com?utm_source=github.com&amp;utm_medium=referral&amp;utm_content=MathEXLab.github.io/PySPOD&amp;utm_campaign=Badge_Grade">
-    <img src="https://app.codacy.com/project/badge/Grade/7ac24e711aea47df806ad52ab067e3a6"/>
-  </a>
+  <a href="https://doi.org/10.21105/joss.02862"><img alt="Paper" src="https://img.shields.io/badge/paper-JOSS%202021-blue"></a>
+  <a href="https://doi.org/10.1016/j.cpc.2024.109246"><img alt="Paper" src="https://img.shields.io/badge/paper-Comput%20Phys%20Commun%202024-blue"></a>
+  <a href="https://github.com/MathEXLab/PySPOD/blob/main/LICENSE.rst"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-green"></a>
+  <a href="https://github.com/MathEXLab/PySPOD/actions/workflows/continuous-integration.yml"><img alt="Tests" src="https://img.shields.io/github/actions/workflow/status/MathEXLab/PySPOD/continuous-integration.yml?branch=main&amp;label=tests"></a>
+  <a href="https://pypi.org/project/pyspod/"><img alt="PyPI" src="https://img.shields.io/pypi/v/pyspod"></a>
+  <a href="https://codecov.io/gh/MathEXLab/PySPOD"><img alt="Coverage" src="https://img.shields.io/codecov/c/github/MathEXLab/PySPOD?label=coverage"></a>
+  <a href="https://app.codacy.com/gh/MathEXLab/PySPOD/dashboard"><img alt="Code quality" src="https://img.shields.io/codacy/grade/7ac24e711aea47df806ad52ab067e3a6?label=code%20quality"></a>
 </p>
 
 # *PySPOD*: A parallel (distributed) Python SPOD package
+
+*A Python package for spectral proper orthogonal decomposition (SPOD), which extracts the coherent structures of time-resolved data at each frequency, and runs in parallel on large machines.*
 
 ## What do we implement?
 
