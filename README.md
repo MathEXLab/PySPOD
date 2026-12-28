@@ -7,7 +7,7 @@
   </a>
 </p>
 
-<p align="center">
+<p>
   <a href="https://doi.org/10.21105/joss.02862"><img alt="Paper" src="https://img.shields.io/badge/paper-JOSS%202021-blue"></a>
   <a href="https://doi.org/10.1016/j.cpc.2024.109246"><img alt="Paper" src="https://img.shields.io/badge/paper-Comput%20Phys%20Commun%202024-blue"></a>
   <a href="https://github.com/MathEXLab/PySPOD/blob/main/LICENSE.rst"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-green"></a>
