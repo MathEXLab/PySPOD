@@ -150,6 +150,9 @@ def test_parallel_npy(axis=0, dtype="d", order='C'):
     shape[axis] += rank
     value = rank**2 + rank + 1
     array = np.full(shape, value, dtype=dtype, order=order)
+    # Overwrite a larger file so the header and truncation are both tested.
+    larger = np.concatenate((array, array), axis=axis)
+    utils_par.npy_save(comm, filename, larger, axis)
     utils_par.npy_save(comm, filename, array, axis)
     comm.Barrier()
     data = utils_par.npy_load(comm, filename, axis, count=shape[axis])
@@ -157,7 +160,9 @@ def test_parallel_npy(axis=0, dtype="d", order='C'):
     assert data.dtype == array.dtype
     assert np.allclose(data, array)
     if rank == 0:
-        data = np.load(filename)
+        with open(filename, 'rb') as stream:
+            data = np.load(stream)
+            assert stream.read(1) == b''
         assert data.dtype == array.dtype
         s = 0
         for i in range(comm.size):
