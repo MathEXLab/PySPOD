@@ -117,7 +117,9 @@ class Streaming(Base):
                     update = True
                     x_hat = x_sum[:,:,block_j].copy()
                     x_sum[:,:,block_j] = 0
-                    t_idx[block_j] = min(t_idx) - dn
+                    # This slot restarts every n_blocks_par hops. The next
+                    # sample is already n_dft steps past its previous start.
+                    t_idx[block_j] = self._n_dft - n_blocks_par * dn
                 else:
                     t_idx[block_j] = t_idx[block_j] + 1
             del x_new

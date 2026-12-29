@@ -507,22 +507,12 @@ def test_streaming_fullspectrum():
     T_ = 12.5;     tol = 1e-10
     f_, f_idx = spod.find_nearest_freq(freq_req=1/T_, freq=spod.freq)
     modes_at_freq = spod.get_modes_at_freq(freq_idx=f_idx)
-    # print(f'{np.abs(modes_at_freq[0,1,0,0]) = :}')
-    # print(f'{np.abs(modes_at_freq[10,3,0,2]) = :}')
-    # print(f'{np.abs(modes_at_freq[14,15,0,1]) = :}')
-    # print(f'{np.abs(modes_at_freq[14,15,0,1]) = :}')
-    # print(f'{np.min(np.abs(modes_at_freq)) = :}')
-    # print(f'{np.max(np.abs(modes_at_freq)) = :}')
-    assert((np.abs(modes_at_freq[0,1,0,0])  <0.00034252270314601+tol) and \
-           (np.abs(modes_at_freq[0,1,0,0])  >0.00034252270314601-tol))
-    assert((np.abs(modes_at_freq[10,3,0,2]) <0.00017883224454813+tol) and \
-           (np.abs(modes_at_freq[10,3,0,2]) >0.00017883224454813-tol))
-    assert((np.abs(modes_at_freq[14,15,0,1])<0.00020809153783069+tol) and \
-           (np.abs(modes_at_freq[14,15,0,1])>0.00020809153783069-tol))
-    assert((np.min(np.abs(modes_at_freq))   <4.5039283294598e-06+tol) and \
-           (np.min(np.abs(modes_at_freq))   >4.5039283294598e-06-tol))
-    assert((np.max(np.abs(modes_at_freq))   <0.11068809881000957+tol) and \
-           (np.max(np.abs(modes_at_freq))   >0.11068809881000957-tol))
+    amplitudes = np.abs(modes_at_freq)
+    np.testing.assert_allclose(
+        [amplitudes[0, 1, 0, 0], amplitudes[10, 3, 0, 2],
+         amplitudes[14, 15, 0, 1], amplitudes.min(), amplitudes.max()],
+        [0.00024969296790634, 0.00008695082037346, 0.00019627774480217,
+         6.4835380721370e-06, 0.12280480707732366], rtol=0, atol=tol)
     try:
         shutil.rmtree(os.path.join(CWD, params['savedir']))
     except OSError as e:
@@ -556,26 +546,14 @@ def test_streaming_freq():
     modes_at_freq = spod.get_modes_at_freq(freq_idx=f_idx)
     coeffs = np.load(file_coeffs)
     recons = np.load(file_dynamics)
-    # print(f'{np.min(np.abs(modes_at_freq)) = :}')
-    # print(f'{np.max(np.abs(modes_at_freq)) = :}')
-    ## fit
-    assert((np.min(np.abs(modes_at_freq))<0+tol2) and \
-           (np.min(np.abs(modes_at_freq))>0-tol2))
-    assert((np.max(np.abs(modes_at_freq))<0.17575077060057+tol2) and \
-           (np.max(np.abs(modes_at_freq))>0.17575077060057-tol2))
-    ## transform
-#     print(f'{np.real(np.min(recons)) = :}')
-#     print(f'{np.real(np.min(coeffs)) = :}')
-#     print(f'{np.real(np.max(recons)) = :}')
-#     print(f'{np.real(np.max(coeffs)) = :}')
-#     assert((np.min(np.real(coeffs))<-95.19671159637073+tol1) and \
-#            (np.min(np.real(coeffs))>-95.19671159637073-tol1))
-#     assert((np.max(np.real(coeffs))< 92.4498133690795+tol1) and \
-#            (np.max(np.real(coeffs))> 92.4498133690795-tol1))
-    assert((np.min(np.real(recons))< 4.340179150964369+tol1) and \
-           (np.min(np.real(recons))> 4.340179150964369-tol1))
-    assert((np.max(np.real(recons))< 4.498808236142374+tol1) and \
-           (np.max(np.real(recons))> 4.498808236142374-tol1))
+    # All 30 windows contribute. The last mode used to be zero.
+    amplitudes = np.abs(modes_at_freq)
+    np.testing.assert_allclose(
+        [amplitudes.min(), amplitudes.max()],
+        [1.1693777279823e-06, 0.17264648006808891], rtol=0, atol=tol2)
+    np.testing.assert_allclose(
+        [recons.real.min(), recons.real.max()],
+        [4.340589205067937, 4.498696201284881], rtol=0, atol=tol1)
     x = data[...,None]
     l1 = utils_errors.compute_l_errors(recons, x, norm_type='l1')
     l2 = utils_errors.compute_l_errors(recons, x, norm_type='l2')
@@ -583,19 +561,11 @@ def test_streaming_freq():
     l1_r = utils_errors.compute_l_errors(recons, x, norm_type='l1_rel')
     l2_r = utils_errors.compute_l_errors(recons, x, norm_type='l2_rel')
     li_r = utils_errors.compute_l_errors(recons, x, norm_type='linf_rel')
-    ## errors
-    # print(f'{l1 = :}')
-    # print(f'{l2 = :}')
-    # print(f'{li = :}')
-    # print(f'{l1_r = :}')
-    # print(f'{l2_r = :}')
-    # print(f'{li_r = :}')
-    assert((l1  <0.00107942380613+tol2) and (l1  >0.00107942380613-tol2))
-    assert((l2  <1.1519824371e-06+tol2) and (l2  >1.1519824371e-06-tol2))
-    assert((li  <0.01834080799354+tol2) and (li  >0.01834080799354-tol2))
-    assert((l1_r<0.00024212332147+tol2) and (l1_r>0.00024212332147-tol2))
-    assert((l2_r<2.5845390761e-07+tol2) and (l2_r>2.5845390761e-07-tol2))
-    assert((li_r<0.00413503874851+tol2) and (li_r>0.00413503874851-tol2))
+    np.testing.assert_allclose(
+        [l1, l2, li, l1_r, l2_r, li_r],
+        [0.00104116348672767, 1.12701185953302e-06, 0.01778989866242063,
+         0.00023354255183610, 2.52856157030179e-07, 0.00402173011490541],
+        rtol=0, atol=tol2)
     try:
         shutil.rmtree(os.path.join(CWD, params['savedir']))
     except OSError as e:
