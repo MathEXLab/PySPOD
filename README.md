@@ -79,6 +79,8 @@ python -m pip install .
 For parallel runs, install [Open MPI](https://www.open-mpi.org) or
 [MPICH](https://www.mpich.org) and run `python -m pip install '.[mpi]'`.
 The optional `ai` extra installs TensorFlow for neural network emulation.
+This extra currently requires NumPy below 2.6 because TensorFlow 2.22.1
+fails to import with NumPy 2.6. Core and MPI installations can use NumPy 2.6.
 
 To run the serial tests, install `.[test]` and run `python -m pytest tests/`.
 To include emulation tests, install `.[test,ai]`. The CI workflow runs those
