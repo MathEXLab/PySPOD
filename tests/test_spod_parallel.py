@@ -577,8 +577,8 @@ def test_streaming_fullspectrum():
         np.testing.assert_allclose(
             [amplitudes[0, 1, 0, 0], amplitudes[10, 3, 0, 2],
              amplitudes[14, 15, 0, 1], amplitudes.min(), amplitudes.max()],
-            [0.00024969296790634, 0.00008695082037346, 0.00019627774480217,
-             6.4835380721370e-06, 0.12280480707732366], rtol=0, atol=tol)
+            [0.00048529977307332, 0.00000724601732004, 0.00024049909444899,
+             4.1765199451853e-06, 0.11812890133205067], rtol=0, atol=tol)
         try:
             shutil.rmtree(os.path.join(CWD, params['savedir']))
         except OSError as e:
@@ -628,11 +628,21 @@ def test_streaming_freq():
         modes_at_freq = spod.get_modes_at_freq(freq_idx=f_idx)
         coeffs = np.load(file_coeffs)
         recons = np.load(file_dynamics)
+        # With all modes, total energy equals the average squared FFT norm.
+        window = np.hamming(64)[:, None, None]
+        energy = []
+        for start in range(0, nt - 63, 32):
+            stop = start + 64
+            block = data[start:stop] - data[:stop].mean(axis=0)
+            q = np.fft.fft(window * block, axis=0)[f_idx] / window.sum()
+            energy.append(np.sum(np.abs(q)**2))
+        np.testing.assert_allclose(spod.eigs[f_idx].sum(), 2 * np.mean(energy),
+                                   rtol=1e-10)
         # All 30 windows contribute. The last mode used to be zero.
         amplitudes = np.abs(modes_at_freq)
         np.testing.assert_allclose(
             [amplitudes.min(), amplitudes.max()],
-            [1.1693777279823e-06, 0.17264648006808891], rtol=0, atol=tol2)
+            [1.0896034726357e-06, 0.17725725918358004], rtol=0, atol=tol2)
         assert(flag1==True); assert(np.abs(o1)<1e-15)
         assert flag2
         assert np.abs(o2) < 1e-7

@@ -14,3 +14,18 @@
   positions alone changed the leading value by a median of 1.36% across the
   64 frequency bins and up to 7.16%. The dominant frequency stayed the same.
   Other datasets can differ. The batch window schedule is unchanged.
+- Streaming `eigs` and the `eigs` array in `eigs_freq.npz` now contain modal
+  energies. Each complete window has equal weight. Earlier versions stored
+  singular values with unequal window weights and doubled some Fourier
+  amplitudes. Squaring old files cannot recover the new values.
+- The first nonzero Fourier realization initializes a unit mode at each
+  frequency across all MPI ranks. Zero and repeated realizations no longer
+  require division by a zero residual. Single-mode fits are supported.
+- Streaming honors `mean_type="zero"` and `"blockwise"`. For `"longtime"`,
+  each window still uses the running mean through its last snapshot.
+  `ltm_modes.npy` now contains the mean of all snapshots.
+- For comparisons with batch SPOD use matching weights and either zero or
+  blockwise centering, with data normalization disabled and all modes kept.
+  Streaming follows the batch convention for real data, doubling energies
+  at indices `1:-1` even for full spectra and odd window lengths. Truncating
+  the streaming basis can change the results.
