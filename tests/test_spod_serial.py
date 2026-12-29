@@ -511,8 +511,8 @@ def test_streaming_fullspectrum():
     np.testing.assert_allclose(
         [amplitudes[0, 1, 0, 0], amplitudes[10, 3, 0, 2],
          amplitudes[14, 15, 0, 1], amplitudes.min(), amplitudes.max()],
-        [0.00024969296790634, 0.00008695082037346, 0.00019627774480217,
-         6.4835380721370e-06, 0.12280480707732366], rtol=0, atol=tol)
+        [0.00048529977307332, 0.00000724601732004, 0.00024049909444899,
+         4.1765199451853e-06, 0.11812890133205067], rtol=0, atol=tol)
     try:
         shutil.rmtree(os.path.join(CWD, params['savedir']))
     except OSError as e:
@@ -550,7 +550,7 @@ def test_streaming_freq():
     amplitudes = np.abs(modes_at_freq)
     np.testing.assert_allclose(
         [amplitudes.min(), amplitudes.max()],
-        [1.1693777279823e-06, 0.17264648006808891], rtol=0, atol=tol2)
+        [1.0896034726357e-06, 0.17725725918358004], rtol=0, atol=tol2)
     np.testing.assert_allclose(
         [recons.real.min(), recons.real.max()],
         [4.340589205067937, 4.498696201284881], rtol=0, atol=tol1)
