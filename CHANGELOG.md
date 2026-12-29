@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+### Confidence intervals in both solvers
+
+- `conf_level` now sets the nominal coverage of a two-sided interval.
+  For example, the default of 0.95 puts 2.5% in each tail. Earlier batch
+  fits used 5% in each tail and interchanged the saved upper and lower
+  limits. The setting must be strictly between zero and one.
+- In `eigs_freq.npz`, `eigs_c_l` and `eigs_c_u` now hold real-valued lower
+  and upper limits with the same shape as `eigs`. Streaming fits previously
+  saved zeros. The limits use the number of complete windows even when
+  only a few modes are retained.
+- These estimates follow [Schmidt and Colonius, Eq. 31](https://doi.org/10.2514/1.J058809)
+  with twice the number of windows as the degrees of freedom. They assume
+  independent Gaussian Fourier realizations. Overlap can reduce the
+  effective sample size. The limits do not quantify truncation error.
+
 ### Streaming SPOD
 
 - Streaming now uses every complete window at the requested stride, including

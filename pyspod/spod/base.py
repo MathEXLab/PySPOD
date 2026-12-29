@@ -59,7 +59,9 @@ class Base():
         # type of mean
         self._mean_type = params.get('mean_type', 'longtime')
         # what confidence level to use fo eigs
-        self._c_level = params.get('conf_level', 0.95)
+        self._c_level = float(params.get('conf_level', 0.95))
+        if not 0 < self._c_level < 1:
+            raise ValueError('conf_level must be strictly between 0 and 1.')
         # reuse blocks if present
         self._reuse_blocks = params.get('reuse_blocks', False)
         # save fft block if required
@@ -507,11 +509,6 @@ class Base():
         # get frequency axis
         self.get_freq_axis()
 
-        # get default for confidence interval
-        self._xi2_upper = 2 * sc.gammaincinv(self._n_blocks, 1 - self._c_level)
-        self._xi2_lower = 2 * sc.gammaincinv(self._n_blocks,     self._c_level)
-        self._eigs_c = np.zeros([self._n_freq,self._n_blocks,2], dtype=complex)
-
         ## create folder to save results
         self._savedir_sim = os.path.join(self._savedir,
             'nfft'+str(self._n_dft)
@@ -659,8 +656,27 @@ class Base():
         return file_recons, coeffs_dir
 
 
+    def _compute_confidence_bounds(self):
+        """Compute nominal two-sided intervals for the returned eigenvalues.
+
+        Schmidt & Colonius (2020), Eq. 31, assumes independent Fourier
+        realizations. With B windows the chi-square quantiles for 2B
+        degrees of freedom are twice the corresponding gamma quantiles.
+        """
+        tail = (1 - self._c_level) / 2
+        blocks = self._n_blocks
+        # Use the inverse survival function directly for the high quantile.
+        lower = blocks / sc.gammainccinv(blocks, tail)
+        upper = blocks / sc.gammaincinv(blocks, tail)
+        self._eigs_c = self._eigs[..., None] * np.array([lower, upper])
+        self._eigs_c_l = self._eigs_c[..., 0]
+        self._eigs_c_u = self._eigs_c[..., 1]
+
+
     def _store_and_save(self):
         '''Store and save results.'''
+        self._compute_confidence_bounds()
+        self._params['conf_level'] = self._c_level
         self._params['n_freq'] = int(self._n_freq)
         self._params['results_folder'] = str(self._savedir_sim)
         self._params['time_step'] = float(self._dt)
@@ -689,14 +705,8 @@ class Base():
             ## save dictionaries of modes and params
             with open(path_params, 'w') as f: yaml.dump(self._params, f)
             ## save eigs and freq
-            if hasattr(self, '_eigs_c'):
-                self._eigs_c_u = self._eigs_c[:,:,0]
-                self._eigs_c_l = self._eigs_c[:,:,1]
-                np.savez(path_eigs, eigs=self._eigs,
-                    eigs_c_u=self._eigs_c_u, eigs_c_l=self._eigs_c_l,
-                    freq=self._freq)
-            else:
-                np.savez(path_eigs, eigs=self._eigs, freq=self._freq)
+            np.savez(path_eigs, eigs=self._eigs, eigs_c_u=self._eigs_c_u,
+                     eigs_c_l=self._eigs_c_l, freq=self._freq)
             print(f'Weights saved in: {path_weights}')
             print(f'Parameters dictionary saved in: {path_params}')
             print(f'Eigenvalues saved in: {path_eigs}')
