@@ -56,7 +56,7 @@ class Streaming(Base):
         self._pr0(f'------------------------------------')
 
         ## obtain first snapshot to determine data size
-        data = self._reader.get_data(ts=0)
+        data = self.data  # _initialize has already read the first snapshot
         assert data.shape[0] == 1, 'Data returned should have been a single snapshot'
         flat_dim = int(data[0,...].size)
         n_m_save = self._n_modes_save
@@ -91,19 +91,13 @@ class Streaming(Base):
 
         ## initialize counters
         block_i = 0
-        ti = -1
         z = np.zeros([1,n_m_save], dtype=self._float)
-        while True:
-            ti = ti + 1
-
-            ## get new snapshot and abort if data stream runs dry
+        # The reader reports the stream length. Let unexpected read errors
+        # propagate instead of silently saving a partial decomposition.
+        for ti in range(self._nt):
             if ti > 0:
-                try:
-                    x_new = self._reader.get_data(ti)
-                    x_new = np.reshape(x_new,(flat_dim,1))
-                except:
-                    self._pr0(f'--> Data stream ended.')
-                    break
+                x_new = self._reader.get_data(ti)
+                x_new = np.reshape(x_new, (flat_dim, 1))
 
             ## update sample mean
             mu_old = mu
