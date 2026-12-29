@@ -323,7 +323,11 @@ class Base():
     @property
     def eigs(self):
         '''
-        Get the eigenvalues of the SPOD matrix.
+        Get the modal energies at each frequency. With real data the
+        one-sided spectrum includes the energy of each omitted negative
+        frequency. Both solvers use squared window-sum normalization,
+        equivalent to Welch's spectrum scaling for the summed modal energy
+        with all modes, matching centering and unit spatial weights.
 
         :return: the eigenvalues from the eigendecomposition the SPOD matrix.
         :rtype: numpy.ndarray
@@ -615,6 +619,14 @@ class Base():
         t_mean = np.reshape(t_mean, shape_sxv)
         t_mean = self._set_dtype(t_mean)
         return t_mean
+
+
+    def _scale_one_sided_energy(self, eigs):
+        """Fold the energy of omitted negative frequencies into positive bins."""
+        if self._isrealx and not self._fullspectrum:
+            # DC has no partner. Only even transforms have a Nyquist bin.
+            stop = -1 if self._n_dft % 2 == 0 else None
+            eigs[1:stop] *= 2
 
 
     def get_freq_axis(self):

@@ -36,6 +36,26 @@ To see how to use the **PySPOD** package, you can look at the [**Tutorials**](tu
 
 For additional information, you can also consult the PySPOD website: [**http://www.mathexlab.com/PySPOD/**](http://www.mathexlab.com/PySPOD/).
 
+## Interpreting SPOD eigenvalues
+
+Each row of `eigs` contains the modal energies at one frequency. Both
+solvers divide the windowed Fourier transform by the sum of the window
+coefficients before forming modal energies. With all modes, uniform unit
+weights and the same centering and windows, the sum over modes agrees
+with the sum of [Welch spectra](https://docs.scipy.org/doc/scipy/reference/generated/scipy.signal.welch.html)
+over spatial points using `scaling="spectrum"`.
+
+For real input, the default one-sided spectrum combines each pair of
+positive and negative frequencies. DC and the Nyquist frequency of an
+even-length window occur only once. An odd-length window has no Nyquist
+bin, so its last positive bin includes its negative partner. With
+`fullspectrum=True` both partners are present and neither is doubled.
+
+To compare levels per unit frequency, divide the energies by the window's
+equivalent noise bandwidth, `sum(w**2) / (time_step * sum(w)**2)`, where
+`w` is the window. For a Hamming window this bandwidth exceeds the bin
+spacing, so the raw sum over bins need not equal the data variance.
+
 ## How to cite this work
 Current references to the PySPOD library is:  
 

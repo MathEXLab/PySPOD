@@ -164,9 +164,7 @@ class Streaming(Base):
         if self._mean_type == 'longtime':
             self._t_mean = self._lt_mean
         self._eigs = sigma**2 / block_i
-        # Match Standard's real-data bin convention, including fullspectrum.
-        if self._isrealx:
-            self._eigs[1:-1] *= 2
+        self._scale_one_sided_energy(self._eigs)
 
         # Undo the spatial weighting in place before saving the modes.
         u_hat /= sqrt_w[:, :, None]

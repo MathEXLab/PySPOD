@@ -223,7 +223,6 @@ class Standard(Base):
 
 
         # reorder eigenvalues and eigenvectors
-        ## double non-zero freq and non-Nyquist
         for f, Lf in enumerate(L):
             idx = np.argsort(Lf)[::-1]
             L[f,:] = L[f,idx]
@@ -365,9 +364,7 @@ class Standard(Base):
             cum_sstime += time.time() - sstime
             self._pr0(f'- Modes computation {cum_cctime} s. Saving: {cum_sstime} s.')
 
-        ## correct Fourier for one-sided spectrum
-        if self._isrealx:
-            L[1:-1,:] = 2 * L[1:-1,:]
+        self._scale_one_sided_energy(L)
 
         # get eigenvalues and confidence intervals
         self._eigs = np.abs(L)
