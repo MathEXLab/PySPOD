@@ -210,6 +210,9 @@ def npy_save(comm, filename, array, axis=0):
 
         file = MPI.File.Open(comm, filename, MPI.MODE_CREATE | MPI.MODE_WRONLY)
         file.Set_size(0)  # truncate if the file exists
+        # Some MPI-IO drivers (e.g. ROMIO on NFS) truncate on every rank.
+        # Finish all truncations before rank zero writes the NumPy header.
+        comm.Barrier()
 
         offset = 0
         if comm.Get_rank() == 0:
