@@ -162,6 +162,11 @@ class Standard(Base):
 
         Q_blk = self._get_block(offset, offset+self._n_dft)
 
+        # Dividing by small variances magnifies roundoff from centering.
+        # Keep the active block in double precision until the FFT.
+        if self._normalize_data and Q_blk.dtype == np.float32:
+            Q_blk = Q_blk.astype(np.float64)
+
         # Subtract longtime or provided mean
         Q_blk -= self._t_mean
 
@@ -172,11 +177,8 @@ class Standard(Base):
 
         # normalize by pointwise variance
         if self._normalize_data:
-            den = self._n_dft - 1
-            Q_var = np.sum((Q_blk - np.mean(Q_blk, axis=0))**2, axis=0) / den
-            # address division-by-0 problem with NaNs
-            Q_var[Q_var < 4 * np.finfo(float).eps] = 1
-            Q_blk /= Q_var
+            sum_squares = np.sum((Q_blk - np.mean(Q_blk, axis=0))**2, axis=0)
+            Q_blk /= self._block_variance(sum_squares)
 
         Q_blk *= self._window
         Q_blk = self._set_dtype(Q_blk)

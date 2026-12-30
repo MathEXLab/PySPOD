@@ -471,12 +471,13 @@ def test_weights_3d():
     freq = spod.freq
     f_, f_idx = spod.find_nearest_freq(freq_req=1/T_, freq=freq)
     modes_at_freq = spod.get_modes_at_freq(freq_idx=f_idx)
-    assert((np.abs(modes_at_freq[5,10,0,0,0])<0.0221012979473301+tol) and \
-           (np.abs(modes_at_freq[5,10,0,0,0])>0.0221012979473301-tol))
-    assert((np.abs(modes_at_freq[0,0,0,0,0]) <0.0657147460775701+tol) and \
-           (np.abs(modes_at_freq[0,0,0,0,0]) >0.0657147460775701-tol))
-    assert((np.max(np.abs(modes_at_freq))    <0.2073217409901779+tol) and \
-           (np.max(np.abs(modes_at_freq))    >0.2073217409901779-tol))
+    # The weights have three spatial axes and no explicit variable axis.
+    # This separable field has a known leading mode on the entire grid.
+    expected = weights['weights'] / p.var()
+    np.testing.assert_allclose(spod.weights[..., 0], expected, rtol=1e-12)
+    mode = s_component / np.sqrt(np.sum(expected * s_component**2))
+    np.testing.assert_allclose(abs(modes_at_freq[..., 0, 0]), abs(mode),
+                               rtol=0, atol=tol)
     try:
         shutil.rmtree(os.path.join(CWD,'results'))
     except OSError as e:

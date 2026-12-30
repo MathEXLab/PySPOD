@@ -24,6 +24,21 @@ def _get_module_dtlib(comm):
         return importlib.import_module(mod_name)
 
 
+def merge_variances(a, b):
+    """Combine two (count, mean, population variance) tuples."""
+    na, ma, va = a
+    nb, mb, vb = b
+    if not na:
+        return b
+    if not nb:
+        return a
+    n = na + nb
+    delta = mb - ma
+    mean = ma + delta * (nb / n)
+    variance = (na * va + nb * vb + (na * nb / n) * delta**2) / n
+    return n, mean, variance
+
+
 def pvar(data, comm):
     """
     Parallel computation of mean and variance.
@@ -34,15 +49,7 @@ def pvar(data, comm):
     d *= d
     v = np.sum(d)/n
 
-    def op_stat(a, b):
-        na, ma, va = a
-        nb, mb, vb = b
-        n = na + nb
-        m = (na*ma + nb*mb)/n
-        v = (na*va + nb*vb + na*nb*(ma-mb)**2/n)/n
-        return ((n, m, v))
-
-    (n, m, v) = comm.allreduce((n, m, v), op=op_stat)
+    (n, m, v) = comm.allreduce((n, m, v), op=merge_variances)
     return v, m, n
 
 

@@ -476,11 +476,14 @@ class Base():
         self._pr0(f'- computed mean: {time.time() - st} s.')
         st = time.time()
 
-        ## normalize weights if required
-        if self._normalize_weights:
+        # Streaming has only one snapshot here. It computes the global
+        # variance separately, once all snapshots have been seen.
+        if self._normalize_weights and not streaming:
             self._pr0('- normalizing weights')
+            # Keep the caller's original weights reusable across fits.
+            weights = self._weights.reshape(-1, self._nv).astype(float)
             self._weights = utils_weights.apply_normalization(
-                data=self.data, weights=self._weights,
+                data=self.data, weights=weights,
                 n_vars=self._nv, comm=self._comm, method='variance')
 
         ## flatten weights to number of space x variables points
@@ -616,6 +619,13 @@ class Base():
         t_mean = np.reshape(t_mean, shape_sxv)
         t_mean = self._set_dtype(t_mean)
         return t_mean
+
+
+    def _block_variance(self, sum_squares):
+        """Pointwise sample variance, leaving nearly constant points unscaled."""
+        variance = sum_squares / (self._n_dft - 1)
+        variance[variance < 4 * np.finfo(float).eps] = 1
+        return variance
 
 
     def _scale_one_sided_energy(self, eigs):
