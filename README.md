@@ -67,8 +67,11 @@ SPOD can be applied to **wide-sense stationary data**. Examples of these arise i
 
 ## How do I install the library?
 
-PySPOD requires Python 3.11 or newer. We test Python 3.11–3.14 on Linux and
-macOS. Python 3.15 has an experimental Linux check for the serial core.
+PySPOD requires Python 3.11 or newer. Pull requests and pushes to `main`
+and `io` test the serial and MPI core on Python 3.11–3.14 on Linux and
+on Python 3.11 and 3.14 on macOS. Weekly and manual runs also test Python
+3.12 and 3.13 on macOS. Python 3.15 has an experimental Linux check for
+the serial core.
 
 From the top directory of a checkout, install the serial package with
 
@@ -79,6 +82,8 @@ python -m pip install .
 For parallel runs, install [Open MPI](https://www.open-mpi.org) or
 [MPICH](https://www.mpich.org) and run `python -m pip install '.[mpi]'`.
 The optional `ai` extra installs TensorFlow for neural network emulation.
+This extra currently requires NumPy below 2.6 because TensorFlow 2.22.1
+fails to import with NumPy 2.6. Core and MPI installations can use NumPy 2.6.
 
 To run the serial tests, install `.[test]` and run `python -m pytest tests/`.
 To include emulation tests, install `.[test,ai]`. The CI workflow runs those

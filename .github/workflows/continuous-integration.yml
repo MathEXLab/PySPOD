@@ -1,7 +1,7 @@
 name: continuous-integration
 
 on:
-  schedule: 
+  schedule:
     - cron: '0 3 * * 0'
   push:
     branches:
@@ -12,6 +12,14 @@ on:
       - main
       - io
   workflow_dispatch:
+
+# New commits supersede earlier checks on the same PR or push branch.
+# Keep each scheduled and manual run independent.
+concurrency:
+  group: >-
+    ${{ github.workflow }}-${{ (github.event_name == 'push' || github.event_name == 'pull_request')
+        && github.ref || github.run_id }}
+  cancel-in-progress: true
 
 jobs:
 
@@ -28,6 +36,12 @@ jobs:
           - mpich
           - openmpi
         py: &supported-python ["3.11", "3.12", "3.13", "3.14"]
+        # Test the oldest and newest supported Python on macOS for routine
+        # runs. Weekly and manual runs cover all supported versions.
+        exclude: &macos-exclusions >-
+          ${{ fromJSON((github.event_name == 'push' || github.event_name == 'pull_request')
+              && '[{"os":"macos-latest","py":"3.12"},{"os":"macos-latest","py":"3.13"}]'
+              || '[]') }}
 
     steps:
     - name: Configure hostname
@@ -88,6 +102,7 @@ jobs:
           - ubuntu-latest
           - macos-latest
         py: *supported-python
+        exclude: *macos-exclusions
         include:
           # Exercise Python 3.15 while binary dependencies catch up.
           - os: ubuntu-latest

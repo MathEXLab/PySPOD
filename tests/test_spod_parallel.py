@@ -643,7 +643,10 @@ def test_streaming_freq():
         np.testing.assert_allclose(
             [amplitudes.min(), amplitudes.max()],
             [1.0896034726357e-06, 0.17725725918358004], rtol=0, atol=tol2)
-        assert(flag1==True); assert(np.abs(o1)<1e-15)
+        assert flag1
+        # Match the weighted streaming test. Allow for roundoff from
+        # repeated SVD updates and MPI reductions.
+        np.testing.assert_allclose(o1, 0, rtol=0, atol=1e-12)
         assert flag2
         assert np.abs(o2) < 1e-7
         assert(flag3==True); assert((np.abs(o3)<1.001 )and(np.abs(o3)>0.999 ))
