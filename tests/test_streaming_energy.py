@@ -9,13 +9,17 @@ from pyspod.spod.streaming import Streaming
 
 
 @pytest.mark.parametrize("mean_type", ["longtime", "zero", "blockwise"])
-def test_streaming_weighted_energy(mean_type, tmp_path):
+@pytest.mark.parametrize("normalize", [False, True])
+def test_streaming_weighted_energy(mean_type, normalize, tmp_path):
     """Reconstruct each weighted cross-spectral matrix from the saved modes."""
     data = np.random.default_rng(12).normal(size=(26, 9))
     data += np.arange(len(data))[:, None] / 10
+    if normalize:
+        data[:8, 0] = 3  # Guard zero variance in only the first block.
     weights = np.linspace(0.5, 2, data.shape[1])
     params = dict(n_dft=8, overlap=50, time_step=1, n_space_dims=1,
-                  n_variables=1, mean_type=mean_type, savedir=str(tmp_path))
+                  n_variables=1, mean_type=mean_type, normalize_data=normalize,
+                  savedir=str(tmp_path))
     metric = dict(weights=weights[:, None], weights_name="linear")
     fit = Streaming(params=params, weights=metric).fit(data_list=data)
     output = Path(fit.savedir_sim)
@@ -33,6 +37,9 @@ def test_streaming_weighted_energy(mean_type, tmp_path):
             block -= data[:end].mean(axis=0)
         elif mean_type == "blockwise":
             block -= block.mean(axis=0)
+        if normalize:
+            variance = block.var(axis=0, ddof=1)
+            block /= np.where(variance < 4 * np.finfo(float).eps, 1, variance)
         blocks.append(np.fft.rfft(window * block, axis=0) / window.sum())
 
     sqrt_w = np.sqrt(weights)[:, None]

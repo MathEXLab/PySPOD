@@ -20,6 +20,38 @@ class Streaming(Base):
     from the `Base` class.
     '''
 
+    def _snapshots(self):
+        """Reuse the snapshot read by _initialize on each pass."""
+        yield self.data
+        for ti in range(1, self._nt):
+            yield self._reader.get_data(ti)
+
+    def _update_weight_stats(self, stats, snapshot):
+        """Merge the local spatial statistics of one snapshot per variable."""
+        x = snapshot.reshape(-1, self._nv)
+        if not len(x):
+            return stats
+        # Shifting first keeps the variance of a constant field exactly
+        # zero, including when its value is not representable in binary.
+        centered = x - x[0].astype(np.float64)
+        offset = centered.mean(axis=0)
+        mean = x[0] + offset
+        centered -= offset
+        variance = np.einsum('ij,ij->j', centered, centered) / len(x)
+        return utils_par.merge_variances(stats, (len(x), mean, variance))
+
+    def _normalize_streaming_weights(self, stats):
+        """Scale the spatial metric by each variable's space-time variance."""
+        if self._comm is not None:
+            stats = self._comm.allreduce(stats, op=utils_par.merge_variances)
+        variance = stats[2]
+        if not np.all(np.isfinite(variance) & (variance > 0)):
+            raise ValueError("normalize_weights requires positive, finite "
+                             "variance for every variable.")
+        weights = self._weights.reshape(-1, self._nv) / variance
+        self._weights = weights.reshape(-1, 1).astype(self._float, copy=False)
+        return variance
+
     def _update_svd(self, modes, sigma, x):
         '''Append one weighted Fourier realization to a truncated SVD in place.
 
@@ -76,6 +108,11 @@ class Streaming(Base):
         Retaining fewer modes than the number of independent realizations
         can introduce truncation error.
 
+        normalize_data divides by the pointwise sample variance in each
+        window. normalize_weights uses the global population variance of
+        each variable. For multiple variables only, weight normalization
+        requires an extra pass over the snapshots before the SVD.
+
         :param list data_list: list containing data matrices for which
             to compute the SPOD.
         '''
@@ -88,7 +125,15 @@ class Streaming(Base):
         ## initialize data and variables
         self._initialize(data_list, streaming = True)
 
-        ## sqrt of weights
+        # Relative variable weights affect the subspace kept at each SVD
+        # update. A common scalar can instead be applied at the end.
+        weight_stats = (0, 0., 0.)
+        scalar_weight = self._normalize_weights and self._nv == 1
+        if self._normalize_weights and self._nv > 1:
+            self._pr0('- reading snapshots to normalize variable weights')
+            for snapshot in self._snapshots():
+                weight_stats = self._update_weight_stats(weight_stats, snapshot)
+            self._normalize_streaming_weights(weight_stats)
         sqrt_w = np.sqrt(self._weights)
 
         ## separation between adjacent blocks
@@ -118,22 +163,42 @@ class Streaming(Base):
         x_sum = np.zeros((flat_dim, n_freq, n_blocks_par), dtype=self._complex)
         u_hat = np.zeros((flat_dim, n_freq, n_m_save), dtype=self._complex)
         sigma = np.zeros((n_freq, n_m_save), dtype=self._float)
-        mu = np.zeros((flat_dim, 1), dtype=data.dtype)
-        if self._mean_type == 'blockwise':
+        mean_dtype = np.float64 if self._normalize_data else data.dtype
+        mu = np.zeros((flat_dim, 1), dtype=mean_dtype)
+        if self._normalize_data:
+            # Keep each partial DFT centered on its running block mean.
+            # For sample k (one-based), the mean changes by delta / k.
+            # Subtracting that shift from all k contributions gives the
+            # coefficient below for delta, avoiding cancellation at close.
+            counts = np.arange(1, self._n_dft + 1)[:, None]
+            windowed_dft -= windowed_dft.cumsum(axis=0) / counts
+            block_mean = np.zeros((flat_dim, n_blocks_par))
+            block_m2 = np.zeros_like(block_mean)
+        elif self._mean_type == 'blockwise':
             block_sum = np.zeros((flat_dim, n_blocks_par), dtype=data.dtype)
 
         block_i = 0
-        for ti in range(self._nt):
-            snapshot = data if ti == 0 else self._reader.get_data(ti)
+        for ti, snapshot in enumerate(self._snapshots()):
+            if scalar_weight:
+                weight_stats = self._update_weight_stats(weight_stats, snapshot)
             x_new = snapshot.reshape(flat_dim, 1)
             mu += (x_new - mu) / (ti + 1)
 
             # Update the incomplete DFT sums (Schmidt & Towne, Eq. 17).
             for block_j, index in enumerate(t_idx):
                 if index >= 0:
-                    x_sum[:, :, block_j] += windowed_dft[index] * x_new
-                    if self._mean_type == 'blockwise':
-                        block_sum[:, block_j] += x_new[:, 0]
+                    if self._normalize_data:
+                        # Welford's update for each active window. The
+                        # variance is independent of the centering option.
+                        mean = block_mean[:, block_j]
+                        delta = x_new[:, 0] - mean
+                        mean += delta / (index + 1)
+                        block_m2[:, block_j] += delta * (x_new[:, 0] - mean)
+                        x_sum[:, :, block_j] += windowed_dft[index] * delta[:, None]
+                    else:
+                        x_sum[:, :, block_j] += windowed_dft[index] * x_new
+                        if self._mean_type == 'blockwise':
+                            block_sum[:, block_j] += x_new[:, 0]
                 if index != self._n_dft - 1:
                     t_idx[block_j] += 1
                     continue
@@ -145,10 +210,19 @@ class Streaming(Base):
                 self._pr0(f'--> Updating left singular vectors; '
                           f' Time {ti} / block {block_i}')
 
-                # A one-pass fit can use the running mean at window close
-                # or the exact mean of this block. 'zero' skips centering.
                 x_hat = x_sum[:, :, block_j]
-                if self._mean_type == 'longtime':
+                if self._normalize_data:
+                    # The DFT is already block-centered. Restore the offset
+                    # for other centering choices before dividing by variance.
+                    mean = block_mean[:, block_j, None]
+                    if self._mean_type == 'longtime':
+                        x_hat += (mean - mu) * window_dft
+                    elif self._mean_type == 'zero':
+                        x_hat += mean * window_dft
+                    x_hat /= self._block_variance(block_m2[:, block_j, None])
+                    block_mean[:, block_j] = 0
+                    block_m2[:, block_j] = 0
+                elif self._mean_type == 'longtime':
                     x_hat -= mu * window_dft
                 elif self._mean_type == 'blockwise':
                     mean = block_sum[:, block_j, None] / self._n_dft
@@ -160,14 +234,22 @@ class Streaming(Base):
                                      x_hat[:, f] * sqrt_w[:, 0])
                 x_hat.fill(0)
 
-        self._lt_mean = mu.ravel()
+        self._lt_mean = mu.ravel().astype(data.dtype, copy=False)
         if self._mean_type == 'longtime':
             self._t_mean = self._lt_mean
+        if scalar_weight:
+            # Scaling the metric by 1/variance preserves the weighted
+            # singular vectors. Undo the new metric when saving the modes.
+            variance = self._normalize_streaming_weights(weight_stats)
+            sigma /= np.sqrt(variance[0])
+            sqrt_w = np.sqrt(self._weights)
         self._eigs = sigma**2 / block_i
         self._scale_one_sided_energy(self._eigs)
 
-        # Undo the spatial weighting in place before saving the modes.
-        u_hat /= sqrt_w[:, :, None]
+        # Invert the metric on its support. Points excluded by zero
+        # quadrature weights already have zero rows in the weighted basis.
+        scale = sqrt_w[:, :, None]
+        np.divide(u_hat, scale, out=u_hat, where=scale != 0)
         phi = u_hat.swapaxes(0, 1)
 
         for f in range(n_freq):

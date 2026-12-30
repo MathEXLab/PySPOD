@@ -550,6 +550,44 @@ def test_standard_normalize():
             pass
 
 @pytest.mark.mpi(minsize=2, maxsize=3)
+def test_streaming_normalization():
+    """Check the global variance across uneven partitions, including truncation."""
+    from mpi4py import MPI
+    from tempfile import TemporaryDirectory
+
+    comm = MPI.COMM_WORLD
+    for nv in (1, 2):
+        data = np.random.default_rng(17).normal(size=(35, 11, nv))
+        data[:, :6] += np.arange(1, nv + 1) * 3
+        data[-1] -= 4
+        weights = np.linspace(0.5, 2, 11 * nv).reshape(11, nv)
+        expected = weights / data.var(axis=(0, 1))
+        params = dict(n_dft=8, overlap=50, time_step=1, n_space_dims=1,
+                      n_variables=nv, n_modes_save=2, mean_type="zero",
+                      normalize_data=True)
+
+        with TemporaryDirectory(dir=CWD) as tmp:
+            directory = comm.bcast(tmp, root=0)
+
+            def fit(normalize, w):
+                settings = dict(params, normalize_weights=normalize,
+                                savedir=os.path.join(directory, str(normalize)))
+                metric = dict(weights=w.copy(), weights_name="linear")
+                return spod_streaming(settings, weights=metric, comm=comm).fit(data)
+
+            reference = fit(False, expected)
+            stream = fit(True, weights)
+            np.testing.assert_allclose(stream.eigs, reference.eigs, rtol=1e-10)
+            if comm.rank == 0:
+                saved = np.load(os.path.join(stream.savedir_sim, "weights.npy"))
+                np.testing.assert_allclose(saved, expected, rtol=1e-12)
+                modes = np.array(stream.get_modes_at_freq(2)).reshape(-1, 2)
+                gram = modes.conj().T @ (saved.reshape(-1, 1) * modes)
+                np.testing.assert_allclose(gram, np.eye(2), atol=1e-12)
+            comm.Barrier()
+
+
+@pytest.mark.mpi(minsize=2, maxsize=3)
 def test_streaming_fullspectrum():
     ## -------------------------------------------------------------------
     try:
@@ -754,6 +792,7 @@ if __name__ == "__main__":
     test_standard_freq2_class_compute()
     test_standard_freq_utils_compute()
     test_standard_normalize()
+    test_streaming_normalization()
     test_streaming_fullspectrum()
     test_streaming_freq()
     test_parallel_postproc()

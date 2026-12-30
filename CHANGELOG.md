@@ -39,9 +39,23 @@
 - Streaming honors `mean_type="zero"` and `"blockwise"`. For `"longtime"`,
   each window still uses the running mean through its last snapshot.
   `ltm_modes.npy` now contains the mean of all snapshots.
-- For comparisons with batch SPOD use matching weights and either zero or
-  blockwise centering, with data normalization disabled and all modes kept.
-  Truncating the streaming basis can change the results.
+- Streaming now applies `normalize_data=True` to each window. Previously
+  it ignored this option. The divisor is the pointwise sample variance.
+- Streaming now uses all snapshots for `normalize_weights=True`. Previously
+  it used only the first snapshot. With multiple variables this requires
+  an extra pass over the input. For single-pass alternatives see
+  [normalization in SPOD](README.md#normalization-in-spod).
+- Recompute affected streaming fits and any derived coefficients and
+  reconstructions. Both normalization options remain off by default.
+  Batch normalization now preserves the caller's original weights and
+  scales all spatial points even when single-variable weights omit the
+  final singleton axis. Previously only the first spatial slice was scaled.
+- With `normalize_data=True`, both solvers reduce cancellation when
+  centering single-precision data. Streaming modes now stay zero at
+  points excluded by zero spatial weights.
+- For comparisons with batch SPOD use matching weights and normalization
+  options, zero or blockwise centering and all modes. Truncating the
+  streaming basis can change the results.
 
 ### Frequency bins in both solvers
 

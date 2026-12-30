@@ -56,6 +56,30 @@ equivalent noise bandwidth, `sum(w**2) / (time_step * sum(w)**2)`, where
 `w` is the window. For a Hamming window this bandwidth exceeds the bin
 spacing, so the raw sum over bins need not equal the data variance.
 
+## Normalization in SPOD
+
+Both options default to `False`. They act independently.
+
+* `normalize_data=True` divides each point and variable in each window by
+  its temporal **sample variance** (divisor `n_dft - 1`). Points with a
+  variance below `4 * np.finfo(float).eps` stay unscaled. Streaming tracks
+  this variance separately for every overlapping window in one pass.
+* `normalize_weights=True` divides each variable's spatial weights by its
+  **population variance** across all points and snapshots, including any
+  incomplete final window. Each variable needs a positive, finite variance.
+
+For one variable, streaming applies the weight correction at the end of
+the same pass. For multiple variables, the relative weights affect which
+modes are retained. Streaming therefore reads the snapshots once to
+compute the variances and again to fit the modes. To keep a single pass
+when those variances are known, supply weights already divided by the
+per-variable variances and leave `normalize_weights=False`.
+
+To compare batch and streaming eigenvalues, use the same weights and
+normalization options, keep all modes and set `mean_type` to `"zero"`
+or `"blockwise"`. With `"longtime"`, streaming uses the running mean
+through the end of each window.
+
 ## How to cite this work
 Current references to the PySPOD library is:  
 
