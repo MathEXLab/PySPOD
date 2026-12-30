@@ -366,13 +366,7 @@ class Standard(Base):
 
         self._scale_one_sided_energy(L)
 
-        # get eigenvalues and confidence intervals
         self._eigs = np.abs(L)
-
-        fac_lower = 2 * self._n_blocks / self._xi2_lower
-        fac_upper = 2 * self._n_blocks / self._xi2_upper
-        self._eigs_c[...,0] = self._eigs * fac_lower
-        self._eigs_c[...,1] = self._eigs * fac_upper
 
     def _get_block(self, start, end):
         if isinstance(self.data, dict):
