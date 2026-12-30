@@ -26,6 +26,14 @@
   `ltm_modes.npy` now contains the mean of all snapshots.
 - For comparisons with batch SPOD use matching weights and either zero or
   blockwise centering, with data normalization disabled and all modes kept.
-  Streaming follows the batch convention for real data, doubling energies
-  at indices `1:-1` even for full spectra and odd window lengths. Truncating
-  the streaming basis can change the results.
+  Truncating the streaming basis can change the results.
+
+### Frequency bins in both solvers
+
+- For real data, full spectra now retain the energy of each FFT bin.
+  Earlier versions doubled every bin except the first and last.
+  One-sided spectra with odd window lengths now include the missing
+  negative-frequency contribution in the last bin.
+- Even-length one-sided spectra, frequency axes and spatial modes are
+  unchanged. The window normalization is unchanged. See the
+  [spectrum convention](README.md#interpreting-spod-eigenvalues).

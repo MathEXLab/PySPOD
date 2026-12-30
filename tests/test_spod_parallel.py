@@ -628,7 +628,7 @@ def test_streaming_freq():
         modes_at_freq = spod.get_modes_at_freq(freq_idx=f_idx)
         coeffs = np.load(file_coeffs)
         recons = np.load(file_dynamics)
-        # With all modes, total energy equals the average squared FFT norm.
+        # Full spectra already include the negative frequency partner.
         window = np.hamming(64)[:, None, None]
         energy = []
         for start in range(0, nt - 63, 32):
@@ -636,7 +636,7 @@ def test_streaming_freq():
             block = data[start:stop] - data[:stop].mean(axis=0)
             q = np.fft.fft(window * block, axis=0)[f_idx] / window.sum()
             energy.append(np.sum(np.abs(q)**2))
-        np.testing.assert_allclose(spod.eigs[f_idx].sum(), 2 * np.mean(energy),
+        np.testing.assert_allclose(spod.eigs[f_idx].sum(), np.mean(energy),
                                    rtol=1e-10)
         # All 30 windows contribute. The last mode used to be zero.
         amplitudes = np.abs(modes_at_freq)
