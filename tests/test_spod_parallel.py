@@ -783,7 +783,39 @@ def test_parallel_postproc():
 
 
 
+@pytest.mark.mpi(minsize=2, maxsize=3)
+def test_convolution_spatial_sum():
+    """A signal outside the root partition contributes to every global sum."""
+    from mpi4py import MPI
+    from tempfile import TemporaryDirectory
+
+    comm = MPI.COMM_WORLD
+    data = np.zeros((32, 11))
+    data[:, -4:] = np.random.default_rng(4).normal(size=(32, 4))
+    with TemporaryDirectory(dir=CWD) as tmp:
+        params = dict(n_dft=8, overlap=50, time_step=1., n_space_dims=1,
+                      n_variables=1, n_modes_save=2, mean_type="blockwise",
+                      savedir=comm.bcast(tmp, root=0))
+        model = spod_standard(params, comm=comm).fit(data)
+        file, folder = utils_spod.compute_coeffs_conv(data, model.savedir_sim, comm=comm)
+        reconstructed, _ = utils_spod.compute_reconstruction(folder, [12], comm=comm)
+        coeffs = np.load(file)[:, 12]
+        modes = np.stack([model.get_modes_at_freq(k)[:, 0, :] for k in range(5)])
+        field = np.load(reconstructed)[0, :, 0]
+        comm.Barrier()
+
+    mean = data.mean(axis=0)
+    block = (data[8:16] - mean) * np.hamming(8)[:, None]
+    spectrum = np.fft.rfft(block, axis=0)
+    expected = np.stack([p.conj().T @ q for p, q in zip(modes, spectrum)])
+    assert np.linalg.norm(expected) > 0
+    np.testing.assert_allclose(coeffs, expected, atol=1e-12)
+    np.testing.assert_allclose(field, np.einsum("fxm,fm->x", modes, expected) + mean,
+                               atol=1e-12)
+
+
 if __name__ == "__main__":
+    test_convolution_spatial_sum()
     test_standard_fullspectrum()
     test_standard_reuse_blocks()
     test_standard_svd()

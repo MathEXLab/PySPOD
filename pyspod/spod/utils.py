@@ -44,11 +44,11 @@ def check_orthogonality(results_dir, mode_idx1, mode_idx2,
     ## get dtypes and required data and params
     dt_float, dt_complex = _get_dtype(dtype)
     params, eigs_freq, weights = _get_required_data(results_dir)
-    xdim   = params['n_space_dims']
-    nv     = params['n_variables']
-    freq   = eigs_freq['freq']
-    n_freq = params['n_freq']
-    n_modes_save = params['n_modes_save']
+    bins = _indices(freq_idx, params['n_freq'], 'freq_idx')
+    if len(bins) != 1:
+        raise ValueError('check_orthogonality requires a single frequency.')
+    first = _indices(mode_idx1, params['n_modes_save'], 'mode_idx1')
+    second = _indices(mode_idx2, params['n_modes_save'], 'mode_idx2')
     weights = _set_dtype(weights, dtype)
 
     ## distribute weights and reshape
@@ -56,12 +56,10 @@ def check_orthogonality(results_dir, mode_idx1, mode_idx2,
     xsize = weights.size
     weights = np.reshape(weights, [xsize, 1])
 
-    ## get modes
-    phir = _get_modes(results_dir, n_freq,
-        freq_idx, max_axis, xsize, n_modes_save, dt_complex, comm)
-    phir1 = phir[:,mode_idx1]
-    phir2 = phir[:,mode_idx2]
-    del phir
+    phir = _get_modes(results_dir, bins, first + second, max_axis, xsize,
+                      dt_complex, comm)
+    phir1 = phir[:, 0, :len(first)]
+    phir2 = phir[:, 0, len(first):]
     utils_par.pr0(f'- retrieved modes: {time.time() - st} s.', comm)
     st = time.time()
 
@@ -72,9 +70,11 @@ def check_orthogonality(results_dir, mode_idx1, mode_idx2,
     O = phir1.conj().T @ weighted
     O = utils_par.allreduce(data=O, comm=comm).astype(dt_complex, copy=False)
     tol = 2e-6
-    target = 1 if mode_idx1 == mode_idx2 else 0
+    target = np.equal.outer(first, second)
     ortho_check = np.abs(O - target) < tol
     utils_par.barrier(comm)
+    if np.isscalar(mode_idx1) and np.isscalar(mode_idx2):
+        return bool(ortho_check[0, 0]), O[0, 0]
     return ortho_check, O
 
 
@@ -86,9 +86,10 @@ def compute_coeffs_op(
 
     :param numpy.ndarray data: data.
     :param str results_dir: path to results folder.
-    :param list mode_idx: ids modes used for building coefficients.
-        Default is None.
-    :param list freq_idx: frequency ids to be used. Default is None.
+    :param modes_idx: zero-based mode index or sequence, in requested order.
+        Default uses all saved modes at each frequency.
+    :param freq_idx: zero-based frequency index or sequence, in requested
+        order. Use either indices or both period bounds. Default uses all bins.
     :param float T_lb: lower bound period. Default is None.
     :param float T_ub: upper bound period. Default is None.
     :param float tol: tolerance for pseudoinverse. Default is 1e-10.
@@ -115,29 +116,13 @@ def compute_coeffs_op(
     xdim   = params['n_space_dims']
     nv     = params['n_variables']
     freq   = eigs_freq['freq']
-    n_freq = params['n_freq']
     n_modes_save = params['n_modes_save']
     data = _set_dtype(data, dtype)
     weights = _set_dtype(weights, dtype)
 
-    ## initialize frequencies
-    if ((T_lb is None) or (T_ub is None)) and (freq_idx is None):
-        f_idx_lb = 0
-        f_idx_ub = n_freq - 1
-        f_lb = freq[f_idx_lb]
-        f_ub = freq[f_idx_ub]
-    else:
-        f_lb, f_idx_lb = post.find_nearest_freq(freq_req=1/T_ub, freq=freq)
-        f_ub, f_idx_ub = post.find_nearest_freq(freq_req=1/T_lb, freq=freq)
-    n_freq_r = f_idx_ub - f_idx_lb + 1
-    if freq_idx is None:
-        freq_idx = np.arange(f_idx_lb, f_idx_ub + 1)
-    utils_par.pr0(f'- identified frequencies: {time.time() - st} s.', comm)
-    st = time.time()
-
-    ## initialize coeffs matrix
-    shape_tmp = (n_freq_r*n_modes_save, nt)
-    coeffs = np.zeros(shape_tmp, dtype=dt_complex)
+    freq_idx, modes_idx = _selection(
+        freq, n_modes_save, freq_idx, modes_idx, T_lb, T_ub)
+    n_freq_r, n_modes_r = len(freq_idx), len(modes_idx)
 
     ## distribute data and weights if parallel
     data, max_axis, _ = utils_par.distribute_data(data, comm)
@@ -159,14 +144,14 @@ def compute_coeffs_op(
     utils_par.pr0(f'- data and time mean: {time.time() - st} s.', comm)
     st = time.time()
 
-    ## get modes
-    phir = _get_modes(results_dir, n_freq_r,
-        freq_idx, max_axis, xsize, n_modes_save, dt_complex, comm)
+    phir = _get_modes(results_dir, freq_idx, modes_idx, max_axis, xsize,
+                      dt_complex, comm)
+    phir = phir.reshape(xsize, n_freq_r * n_modes_r)
     utils_par.pr0(f'- retrieved modes: {time.time() - st} s.', comm)
     st = time.time()
 
     ## create coeffs folder
-    coeffs_dir = os.path.join(results_dir, f'coeffs_{f_idx_lb}_{f_idx_ub}')
+    coeffs_dir = os.path.join(results_dir, f'coeffs_{min(freq_idx)}_{max(freq_idx)}')
     if savedir is not None: coeffs_dir = os.path.join(coeffs_dir, savedir)
     if rank == 0:
         if not os.path.exists(coeffs_dir): os.makedirs(coeffs_dir)
@@ -183,14 +168,8 @@ def compute_coeffs_op(
     ## save auxiliary files
     file_phir = os.path.join(coeffs_dir, 'modes_r.npy')
     file_lt_mean = os.path.join(coeffs_dir, 'ltm.npy')
-    shape_tmp = (*xshape_nv,n_freq_r*n_modes_save)
-    shape_phir = [*shape_tmp]
-    shape_lt_mean = [*xshape_nv]
-    if comm:
-        shape_phir[max_axis] = -1
-        shape_lt_mean[max_axis] = -1
-    phir.shape = shape_tmp
-    lt_mean.shape = xshape_nv
+    phir = phir.reshape(*xshape_nv, n_freq_r * n_modes_r)
+    lt_mean = lt_mean.reshape(xshape_nv)
     utils_par.npy_save(comm, file_phir, phir, axis=max_axis)
     utils_par.npy_save(comm, file_lt_mean, lt_mean, axis=max_axis)
     utils_par.barrier(comm)
@@ -202,19 +181,9 @@ def compute_coeffs_op(
     utils_par.barrier(comm)
     del coeffs
 
-    ## dump file with coeffs params
-    params['coeffs_dir' ] = str(coeffs_dir)
-    params['modes_idx'  ] = modes_idx
-    if T_lb is not None: params['T_lb'] = float(T_lb)
-    if T_ub is not None: params['T_ub'] = float(T_ub)
-    params['n_freq_r'   ] = int(n_freq_r)
-    params['freq_lb'    ] = float(f_lb)
-    params['freq_ub'    ] = float(f_ub)
-    params['freq_idx_lb'] = int(f_idx_lb)
-    params['freq_idx_ub'] = int(f_idx_ub)
-    params['max_axis' ] = int(max_axis)
-    path_params_coeffs = os.path.join(coeffs_dir, 'params_coeffs.yaml')
-    with open(path_params_coeffs, 'w') as f: yaml.dump(params, f)
+    if rank == 0:
+        _save_selection(params, coeffs_dir, freq, freq_idx, modes_idx,
+                        T_lb, T_ub, max_axis)
     utils_par.pr0(f'- saving completed: {time.time() - st} s.'  , comm)
     utils_par.pr0(f'-----------------------------------------'  , comm)
     utils_par.pr0(f'Coefficients saved in folder: {file_coeffs}', comm)
@@ -232,9 +201,10 @@ def compute_coeffs_conv(
 
     :param numpy.ndarray data: data.
     :param str results_dir: path to results folder.
-    :param list mode_idx: ids modes used for building coefficients.
-        Default is None.
-    :param list freq_idx: frequency ids to be used. Default is None.
+    :param modes_idx: zero-based mode index or sequence, in requested order.
+        Default uses all saved modes at each frequency.
+    :param freq_idx: zero-based frequency index or sequence, in requested
+        order. Use either indices or both period bounds. Default uses all bins.
     :param float T_lb: lower bound period. Default is None.
     :param float T_ub: upper bound period. Default is None.
     :param float tol: tolerance for pseudoinverse. Default is 1e-10.
@@ -261,7 +231,6 @@ def compute_coeffs_conv(
     xdim   = params['n_space_dims']
     nv     = params['n_variables']
     freq   = eigs_freq['freq']
-    n_freq = params['n_freq']
     n_dft  = params['n_dft']
     n_modes_save = params['n_modes_save']
     data = _set_dtype(data, dtype)
@@ -280,24 +249,10 @@ def compute_coeffs_conv(
     win_weight = 1 / np.mean(window)
     window = window.reshape(window.shape[0], 1)
 
-    ## initialize frequencies
-    if ((T_lb is None) or (T_ub is None)) and (freq_idx is None):
-        f_idx_lb = 0
-        f_idx_ub = n_freq - 1
-        f_lb = freq[f_idx_lb]
-        f_ub = freq[f_idx_ub]
-    else:
-        f_lb, f_idx_lb = post.find_nearest_freq(freq_req=1/T_ub, freq=freq)
-        f_ub, f_idx_ub = post.find_nearest_freq(freq_req=1/T_lb, freq=freq)
-    n_freq_r = f_idx_ub - f_idx_lb + 1
-    if freq_idx is None:
-        freq_idx = np.arange(f_idx_lb, f_idx_ub + 1)
-    utils_par.pr0(f'- identified frequencies: {time.time() - st} s.', comm)
-    st = time.time()
-
-    ## initialize coeffs matrix
-    shape_tmp = (n_freq_r, nt, n_modes_save)
-    coeffs = np.zeros(shape_tmp, dtype=dt_complex)
+    freq_idx, modes_idx = _selection(
+        freq, n_modes_save, freq_idx, modes_idx, T_lb, T_ub)
+    n_freq_r, n_modes_r = len(freq_idx), len(modes_idx)
+    coeffs = np.empty((n_freq_r, nt, n_modes_r), dtype=dt_complex)
 
     ## distribute data and weights if parallel
     data, max_axis, _ = utils_par.distribute_data(data, comm)
@@ -320,15 +275,10 @@ def compute_coeffs_conv(
     utils_par.pr0(f'- data and time mean: {time.time() - st} s.', comm)
     st = time.time()
 
-    ## get modes
-    # phir = _get_modes(results_dir, n_freq_r,
-    #     freq_idx, max_axis, xsize, n_modes_save, dt_complex, comm)
-    phir = np.empty([n_freq, xsize, n_modes_save], dtype=dt_complex)
-    for i_freq in freq_idx:
-        phi = post.get_modes_at_freq(results_dir, freq_idx=i_freq)
-        phi = utils_par.distribute_dimension(phi, max_axis, comm)
-        phi = np.reshape(phi,[xsize,n_modes_save])
-        phir[i_freq,...] = phi
+    phir = _get_modes(results_dir, freq_idx, modes_idx, max_axis, xsize,
+                      dt_complex, comm)
+    # Conjugate once for all sliding inner products.
+    np.conjugate(phir, out=phir)
     utils_par.pr0(f'- retrieved modes: {time.time() - st} s.', comm)
     st = time.time()
 
@@ -338,11 +288,8 @@ def compute_coeffs_conv(
     data = np.concatenate((z, data, z), axis=0)
     win_corr_fac = n_dft / win_weight;
 
-    # siom.savemat(os.path.join(CWD, 'X_tcoeffs.mat'), {'X': data})
-    # siom.savemat(os.path.join(CWD, 'P_tcoeffs.mat'), {'P': phir})
-
     ## create coeffs folder
-    coeffs_dir = os.path.join(results_dir, f'coeffs_{f_idx_lb}_{f_idx_ub}')
+    coeffs_dir = os.path.join(results_dir, f'coeffs_{min(freq_idx)}_{max(freq_idx)}')
     if savedir is not None: coeffs_dir = os.path.join(coeffs_dir, savedir)
     if rank == 0:
         if not os.path.exists(coeffs_dir): os.makedirs(coeffs_dir)
@@ -367,51 +314,23 @@ def compute_coeffs_conv(
         else:
             corr = 1
 
-        # ## loop over freqs and modes
-        # for j in freq_idx:
-        #     for l in range(0,3):
-        #         p_tmp = np.squeeze(phir[j,:,l]).conj().T
-        #         x_tmp = (Q_blk[j,:] * np.squeeze(weights)).T
-        #         p_tmp = p_tmp[None,...]
-        #         x_tmp = x_tmp[...,None]
-        #         coeffs[j,i,l] = corr * (p_tmp @ x_tmp)
-        #         print(f'{coeffs.shape = :}')
-        #         print(f'{x_tmp.shape = :}')
-        #         print(f'{p_tmp.shape = :}')
-        #         print(f'{phir.shape = :}')
-        #         print(f'{Q_blk.shape = :}')
+        coeffs[:, i, :] = corr * np.einsum(
+            'sfm,fs->fm', phir, Q_blk * weights[:, 0])
 
-        ## loop over freqs and modes
-        p_tmp = np.squeeze(phir).conj().T
-        x_tmp = (Q_blk * np.squeeze(weights))
-        # p_tmp = p_tmp[None,...]
-        # x_tmp = x_tmp[...]
-        # print(f'{coeffs.shape = :}')
-        # print(f'{x_tmp.shape = :}')
-        # print(f'{p_tmp.shape = :}')
-        # print(f'{phir.shape = :}')
-        # print(f'{Q_blk.shape = :}')
-        coeffs[:,i,:] = corr * np.einsum('ij,kji->ik', x_tmp, p_tmp)
+    # The weighted spatial inner product spans every partition.
+    coeffs = utils_par.allreduce(coeffs, comm)
     utils_par.pr0(f'- calculation expansion coeffs done: '
                   f'{time.time() - st} s.', comm)
     st = time.time()
-    utils_par.barrier(comm)
-    # siom.savemat(os.path.join(CWD, 'a_tcoeffs.mat'), {'a': coeffs})
     del data, weights
 
-    ## save auxiliary files
+    # Undo the conjugation used for analysis before saving the synthesis basis.
+    np.conjugate(phir, out=phir)
     file_phir = os.path.join(coeffs_dir, 'modes_r.npy')
     file_lt_mean = os.path.join(coeffs_dir, 'ltm.npy')
-    shape_tmp = (*xshape_nv,n_freq_r,n_modes_save)
-    shape_phir = [*shape_tmp]
-    shape_lt_mean = [*xshape_nv]
-    if comm:
-        shape_phir[max_axis] = -1
-        shape_lt_mean[max_axis] = -1
-    phir.shape = shape_tmp
-    lt_mean.shape = xshape_nv
+    phir = phir.reshape(*xshape_nv, n_freq_r, n_modes_r)
     utils_par.npy_save(comm, file_phir, phir, axis=max_axis)
-    utils_par.npy_save(comm, file_lt_mean, lt_mean, axis=max_axis)
+    utils_par.npy_save(comm, file_lt_mean, lt_mean.reshape(xshape_nv), axis=max_axis)
     utils_par.barrier(comm)
     del lt_mean, phir
 
@@ -421,19 +340,9 @@ def compute_coeffs_conv(
     utils_par.barrier(comm)
     del coeffs
 
-    ## dump file with coeffs params
-    params['coeffs_dir' ] = str(coeffs_dir)
-    params['modes_idx'  ] = modes_idx
-    if T_lb is not None: params['T_lb'] = float(T_lb)
-    if T_ub is not None: params['T_ub'] = float(T_ub)
-    params['n_freq_r'   ] = int(n_freq_r)
-    params['freq_lb'    ] = float(f_lb)
-    params['freq_ub'    ] = float(f_ub)
-    params['freq_idx_lb'] = int(f_idx_lb)
-    params['freq_idx_ub'] = int(f_idx_ub)
-    params['max_axis' ] = int(max_axis)
-    path_params_coeffs = os.path.join(coeffs_dir, 'params_coeffs.yaml')
-    with open(path_params_coeffs, 'w') as f: yaml.dump(params, f)
+    if rank == 0:
+        _save_selection(params, coeffs_dir, freq, freq_idx, modes_idx,
+                        T_lb, T_ub, max_axis)
     utils_par.pr0(f'- saving completed: {time.time() - st} s.'  , comm)
     utils_par.pr0(f'-----------------------------------------'  , comm)
     utils_par.pr0(f'Coefficients saved in folder: {file_coeffs}', comm)
@@ -579,74 +488,37 @@ def _compute_rec_conv(phir, coeffs, lt_mean, time_idx, comm=None):
 
 def _oblique_projection(phir, weights, data, tol, svd=False,
     dtype='double', comm=None):
-    '''Compute oblique projection for time coefficients.'''
-    ## get dtypes
-    dt_float, dt_complex = _get_dtype(dtype)
-    data = data.T
-    M = phir.conj().T @ (weights * phir)
-    Q = phir.conj().T @ (weights * data)
-    del weights, data, phir
+    """Solve the weighted normal equations for the time coefficients."""
+    _, dt_complex = _get_dtype(dtype)
+    if dt_complex == np.complex64:
+        # The default cutoff is smaller than single-precision roundoff.
+        # Widen the weighted products *before* summation, including MPI.
+        # Work in spatial chunks to avoid a second full-size double basis.
+        n_columns = phir.shape[1]
+        M = np.zeros((n_columns, n_columns), dtype=np.complex128)
+        Q = np.zeros((n_columns, len(data)), dtype=np.complex128)
+        chunk = 4096
+        for start in range(0, len(phir), chunk):
+            rows = slice(start, start + chunk)
+            block = phir[rows].astype(np.complex128)
+            weighted = block.conj().T * weights[rows].T
+            M += weighted @ block
+            Q += weighted @ data[:, rows].T
+    else:
+        M = phir.conj().T @ (weights * phir)
+        Q = phir.conj().T @ (weights * data.T)
+
     M = utils_par.allreduce(data=M, comm=comm)
     Q = utils_par.allreduce(data=Q, comm=comm)
-    coeffs = np.zeros([Q.shape[1], Q.shape[0]])
+    # Apply the same relative numerical rank cutoff in both solvers.
+    cutoff = max(tol, M.shape[0] * np.finfo(M.real.dtype).eps)
     if svd:
-        u, l, v = np.linalg.svd(M)
-        l_inv = np.zeros([len(l),len(l)], dtype=dt_complex)
-        l_max = np.max(l)
-        for i in range(len(l)):
-            if (l[i] > tol * l_max):
-                l_inv[i,i] = 1 / l[i]
-        M_inv = (v.conj().T @ l_inv) @ u.conj().T
-        coeffs = M_inv @ Q
-        del u, l, v
-        del l_inv
-        del l_max
-        del M_inv
-        del Q, M
+        u, s, vh = np.linalg.svd(M, full_matrices=False)
+        active = s > cutoff * s[0]
+        coeffs = (vh[active].conj().T / s[active]) @ (u[:, active].conj().T @ Q)
     else:
-        M_inv = np.linalg.pinv(M, tol)
-        coeffs = M_inv @ Q
-        del M_inv
-        del Q, M
-
-    return coeffs
-
-
-# def _oblique_projection(phir, weights, data, tol, svd=False,
-#     dtype='double', comm=None):
-#     '''Compute oblique projection for time coefficients.'''
-#     ## get dtypes
-#     dt_float, dt_complex = _get_dtype(dtype)
-#     data = data.T
-#     M = phir.conj().T @ (weights * phir)
-#     Q = phir.conj().T @ (weights * data)
-#     print(f'{M.shape = :}')
-#     print(f'{Q.shape = :}')
-#     sys.exit(2)
-#     del weights, data, phir
-#     M = utils_par.allreduce(data=M, comm=comm)
-#     Q = utils_par.allreduce(data=Q, comm=comm)
-#     coeffs = np.zeros([Q.shape[1], Q.shape[0]])
-#     if svd:
-#         u, l, v = np.linalg.svd(M)
-#         l_inv = np.zeros([len(l),len(l)], dtype=dt_complex)
-#         l_max = np.max(l)
-#         for i in range(len(l)):
-#             if (l[i] > tol * l_max):
-#                 l_inv[i,i] = 1 / l[i]
-#         M_inv = (v.conj().T @ l_inv) @ u.conj().T
-#         coeffs = M_inv @ Q
-#         del u, l, v
-#         del l_inv
-#         del l_max
-#         del M_inv
-#         del Q, M
-#     else:
-#         M_inv = np.linalg.pinv(M, tol)
-#         coeffs = M_inv @ Q
-#         del M_inv
-#         del Q, M
-#     return coeffs
+        coeffs = np.linalg.pinv(M, rcond=cutoff) @ Q
+    return coeffs.astype(dt_complex, copy=False)
 
 
 def _hamming_window(N):
@@ -704,26 +576,52 @@ def _get_required_data(results_dir):
     return params, eigs_freq, weights
 
 
-def _get_modes(results_dir, n_freq, freq_idx,
-    max_axis, xsize, n_modes_save, dt_complex, comm):
-    ## order weights and modes such that each frequency contains
-    ## all required modes (n_modes_save)
-    ## - freq_0: modes from 0 to n_modes_save
-    ## - freq_1: modes from 0 to n_modes_save
-    ## ...
-    # initialize modes
-    shape = (xsize, n_freq*n_modes_save)
-    phir = np.zeros(shape, dtype=dt_complex)
-    cnt_freq = 0
-    for i_freq in freq_idx:
-        phi = post.get_modes_at_freq(results_dir, freq_idx=i_freq)
+def _indices(values, count, name):
+    """Normalize scalar and vector indices without sorting the selection."""
+    if values is None:
+        return list(range(count))
+    idx = np.atleast_1d(values)
+    if idx.ndim != 1 or not idx.size or idx.dtype.kind not in 'iu':
+        raise ValueError(f'{name} must contain one or more integer indices.')
+    if np.any(idx < 0) or np.any(idx >= count):
+        raise ValueError(f'{name} must be in the range [0, {count}).')
+    return idx.tolist()
+
+
+def _selection(freq, n_modes_save, freq_idx, modes_idx, T_lb, T_ub):
+    """Select bins by index or nearest period endpoints, inclusively."""
+    if T_lb is not None or T_ub is not None:
+        if freq_idx is not None:
+            raise ValueError('Specify either freq_idx or period bounds.')
+        if T_lb is None or T_ub is None or not 0 < T_lb <= T_ub:
+            raise ValueError('Period bounds must satisfy 0 < T_lb <= T_ub.')
+        _, lo = post.find_nearest_freq(freq_req=1 / T_ub, freq=freq)
+        _, hi = post.find_nearest_freq(freq_req=1 / T_lb, freq=freq)
+        freq_idx = range(lo, hi + 1)
+    return (_indices(freq_idx, len(freq), 'freq_idx'),
+            _indices(modes_idx, n_modes_save, 'modes_idx'))
+
+
+def _save_selection(params, folder, freq, bins, modes, T_lb, T_ub, max_axis):
+    """Record both the original fit dimensions and the exact coefficient order."""
+    selected = np.asarray(freq)[bins]
+    params.update(coeffs_dir=str(folder), modes_idx=modes, freq_idx=bins,
+                  n_freq_r=len(bins), n_modes_r=len(modes), max_axis=int(max_axis),
+                  freq_lb=float(selected.min()), freq_ub=float(selected.max()),
+                  freq_idx_lb=min(bins), freq_idx_ub=max(bins))
+    if T_lb is not None:
+        params.update(T_lb=float(T_lb), T_ub=float(T_ub))
+    with open(os.path.join(folder, 'params_coeffs.yaml'), 'w') as f:
+        yaml.dump(params, f)
+
+
+def _get_modes(results_dir, freq_idx, modes_idx, max_axis, xsize, dtype, comm):
+    """Load selected modes with explicit space, frequency and mode axes."""
+    phir = np.empty((xsize, len(freq_idx), len(modes_idx)), dtype=dtype)
+    for j, i_freq in enumerate(freq_idx):
+        phi = post.get_modes_at_freq(os.fspath(results_dir), freq_idx=i_freq)
         phi = utils_par.distribute_dimension(phi, max_axis, comm)
-        phi = np.reshape(phi,[xsize,n_modes_save])
-        for i_mode in range(n_modes_save):
-            jump_freq = n_modes_save * cnt_freq + i_mode
-            phir[:,jump_freq] = phi[:,i_mode]
-        cnt_freq = cnt_freq + 1
-    del phi
+        phir[:, j, :] = phi.reshape(xsize, phi.shape[-1])[:, modes_idx]
     return phir
 
 

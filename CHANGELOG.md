@@ -2,6 +2,30 @@
 
 ## Unreleased
 
+### Single-precision oblique projection
+
+- With `dtype='single'`, oblique projection now forms and solves the
+  weighted normal equations in double precision to avoid amplifying
+  roundoff in redundant bases. MPI reductions of these products use
+  twice as many bytes. Saved single-precision coefficients keep their
+  original type. Both pseudoinverse paths use a numerical rank floor.
+
+### Mode and frequency selection
+
+- Both coefficient methods use the requested zero-based `freq_idx` and
+  `modes_idx` in order, including single indices. Alternatively, pass both
+  period bounds to use the inclusive range of nearest bins. The exact
+  selection is saved in `params_coeffs.yaml`. Use different `savedir` values
+  to keep multiple selections with the same frequency endpoints.
+- Orthogonality checks now accept scalar indices as well as single-item lists.
+
+### Convolution coefficients and reconstruction
+
+- Recompute convolution coefficients and reconstructions from the original
+  fit. Previous versions mixed spatial and frequency indices in `modes_r.npy`
+  and saved only rank zero's coefficient contributions in MPI runs.
+  Single-mode fits now retain the mode dimension during convolution.
+
 ### Confidence intervals in both solvers
 
 - `conf_level` now sets the nominal coverage of a two-sided interval.
