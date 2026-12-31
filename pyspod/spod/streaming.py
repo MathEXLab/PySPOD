@@ -26,32 +26,6 @@ class Streaming(Base):
         for ti in range(1, self._nt):
             yield self._reader.get_data(ti)
 
-    def _update_weight_stats(self, stats, snapshot):
-        """Merge the local spatial statistics of one snapshot per variable."""
-        x = snapshot.reshape(-1, self._nv)
-        if not len(x):
-            return stats
-        # Shifting first keeps the variance of a constant field exactly
-        # zero, including when its value is not representable in binary.
-        centered = x - x[0].astype(np.float64)
-        offset = centered.mean(axis=0)
-        mean = x[0] + offset
-        centered -= offset
-        variance = np.einsum('ij,ij->j', centered, centered) / len(x)
-        return utils_par.merge_variances(stats, (len(x), mean, variance))
-
-    def _normalize_streaming_weights(self, stats):
-        """Scale the spatial metric by each variable's space-time variance."""
-        if self._comm is not None:
-            stats = self._comm.allreduce(stats, op=utils_par.merge_variances)
-        variance = stats[2]
-        if not np.all(np.isfinite(variance) & (variance > 0)):
-            raise ValueError("normalize_weights requires positive, finite "
-                             "variance for every variable.")
-        weights = self._weights.reshape(-1, self._nv) / variance
-        self._weights = weights.reshape(-1, 1).astype(self._float, copy=False)
-        return variance
-
     def _update_svd(self, modes, sigma, x):
         '''Append one weighted Fourier realization to a truncated SVD in place.
 
@@ -133,7 +107,7 @@ class Streaming(Base):
             self._pr0('- reading snapshots to normalize variable weights')
             for snapshot in self._snapshots():
                 weight_stats = self._update_weight_stats(weight_stats, snapshot)
-            self._normalize_streaming_weights(weight_stats)
+            self._normalize_weights_from_stats(weight_stats)
         sqrt_w = np.sqrt(self._weights)
 
         ## separation between adjacent blocks
@@ -240,7 +214,7 @@ class Streaming(Base):
         if scalar_weight:
             # Scaling the metric by 1/variance preserves the weighted
             # singular vectors. Undo the new metric when saving the modes.
-            variance = self._normalize_streaming_weights(weight_stats)
+            variance = self._normalize_weights_from_stats(weight_stats)
             sigma /= np.sqrt(variance[0])
             sqrt_w = np.sqrt(self._weights)
         self._eigs = sigma**2 / block_i

@@ -13,6 +13,7 @@ import scipy.io.matlab as siom
 # Import custom Python packages
 import pyspod.utils.parallel as utils_par
 import pyspod.utils.postproc as post
+from pyspod.utils.reader import require_real_snapshots
 CWD = os.getcwd()
 B2GB = 9.313225746154785e-10
 
@@ -110,6 +111,7 @@ def compute_coeffs_op(
     ## get dtypes and required data and params
     dt_float, dt_complex = _get_dtype(dtype)
     params, eigs_freq, weights = _get_required_data(results_dir)
+    require_real_snapshots(data)
     nt     = data.shape[0]
     xdim   = params['n_space_dims']
     nv     = params['n_variables']
@@ -224,6 +226,7 @@ def compute_coeffs_conv(
     ## get dtypes and required data and params
     dt_float, dt_complex = _get_dtype(dtype)
     params, eigs_freq, weights = _get_required_data(results_dir)
+    require_real_snapshots(data)
     nt     = data.shape[0]
     xdim   = params['n_space_dims']
     nv     = params['n_variables']

@@ -36,6 +36,16 @@ To see how to use the **PySPOD** package, you can look at the [**Tutorials**](tu
 
 For additional information, you can also consult the PySPOD website: [**http://www.mathexlab.com/PySPOD/**](http://www.mathexlab.com/PySPOD/).
 
+## Input snapshots
+
+Supply real-valued snapshots to both SPOD solvers and to the time
+coefficient routines. Arrays with a complex dtype are rejected, even
+if their imaginary part is initially zero. If the real part is the
+physical quantity of interest, select it explicitly before fitting.
+The `fullspectrum` option controls which frequency bins are retained.
+Fourier coefficients, SPOD modes and reconstruction coefficients can
+still be complex.
+
 ## Interpreting SPOD eigenvalues
 
 Each row of `eigs` contains the modal energies at one frequency. Both
@@ -55,6 +65,15 @@ To compare levels per unit frequency, divide the energies by the window's
 equivalent noise bandwidth, `sum(w**2) / (time_step * sum(w)**2)`, where
 `w` is the window. For a Hamming window this bandwidth exceeds the bin
 spacing, so the raw sum over bins need not equal the data variance.
+
+### Numerical rank of batch modes
+
+At each frequency the batch solver treats energies at or below
+`n_blocks * eps * largest_energy` as unresolved. Here `eps` is machine
+epsilon for the Gram matrix precision. Their saved mode columns and
+energies are zero so that the file shapes stay fixed. Check orthogonality
+only among positive-energy modes. When energies coincide, compare the
+whole weighted subspace because the basis within it can rotate.
 
 ## Normalization in SPOD
 
