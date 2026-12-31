@@ -17,6 +17,22 @@
   independent Gaussian Fourier realizations. Overlap can reduce the
   effective sample size. The limits do not quantify truncation error.
 
+### Input snapshots
+
+- SPOD fitting and coefficient routines now reject complex-valued snapshot
+  arrays. Earlier fits could cast away the imaginary component and continue.
+  A full spectrum of real input remains supported.
+
+### Batch SPOD modes
+
+- Batch SPOD now uses a Hermitian eigensolver for orthogonal directions at
+  repeated energies. Unresolved modes are zero-padded and have zero energy.
+  Individual phases and bases within tied eigenspaces may change. Recompute
+  coefficients when replacing a fitted basis.
+- Batch weight normalization now checks each variable's global variance
+  using the same shifted moments as streaming. Constant variables cause
+  a clear error before division.
+
 ### Streaming SPOD
 
 - Streaming now uses every complete window at the requested stride, including

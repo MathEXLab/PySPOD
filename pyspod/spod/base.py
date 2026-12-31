@@ -21,7 +21,6 @@ from scipy.linalg import toeplitz
 import pyspod.spod.utils as utils_spod
 import pyspod.utils.parallel as utils_par
 import pyspod.utils.io       as utils_io
-import pyspod.utils.weights  as utils_weights
 import pyspod.utils.postproc as post
 from pyspod.utils.reader import reader_1stage as utils_reader_1stage
 from pyspod.utils.reader import reader_2stage as utils_reader_2stage
@@ -480,11 +479,17 @@ class Base():
         # variance separately, once all snapshots have been seen.
         if self._normalize_weights and not streaming:
             self._pr0('- normalizing weights')
-            # Keep the caller's original weights reusable across fits.
-            weights = self._weights.reshape(-1, self._nv).astype(float)
-            self._weights = utils_weights.apply_normalization(
-                data=self.data, weights=weights,
-                n_vars=self._nv, comm=self._comm, method='variance')
+            # Use the same shifted moments and global variance validation as
+            # streaming. Iterate over snapshots to bound temporary storage.
+            stats = (0, 0., 0.)
+            if isinstance(self.data, dict):
+                blocks = (entry['v'] for entry in self.data.values())
+            else:
+                blocks = (self.data,)
+            for block in blocks:
+                for snapshot in block:
+                    stats = self._update_weight_stats(stats, snapshot)
+            self._normalize_weights_from_stats(stats)
 
         ## flatten weights to number of space x variables points
         try:
@@ -620,6 +625,32 @@ class Base():
         t_mean = self._set_dtype(t_mean)
         return t_mean
 
+
+    def _update_weight_stats(self, stats, snapshot):
+        """Merge the local spatial statistics of one snapshot per variable."""
+        x = snapshot.reshape(-1, self._nv)
+        if not len(x):
+            return stats
+        # Shifting first keeps the variance of a constant field exactly
+        # zero, including when its value is not representable in binary.
+        centered = x - x[0].astype(np.float64)
+        offset = centered.mean(axis=0)
+        mean = x[0] + offset
+        centered -= offset
+        variance = np.einsum('ij,ij->j', centered, centered) / len(x)
+        return utils_par.merge_variances(stats, (len(x), mean, variance))
+
+    def _normalize_weights_from_stats(self, stats):
+        """Scale the spatial metric by each variable's space-time variance."""
+        if self._comm is not None:
+            stats = self._comm.allreduce(stats, op=utils_par.merge_variances)
+        variance = stats[2]
+        if not np.all(np.isfinite(variance) & (variance > 0)):
+            raise ValueError("normalize_weights requires positive, finite "
+                             "variance for every variable.")
+        weights = self._weights.reshape(-1, self._nv) / variance
+        self._weights = weights.reshape(-1, 1).astype(self._float, copy=False)
+        return variance
 
     def _block_variance(self, sum_squares):
         """Pointwise sample variance, leaving nearly constant points unscaled."""
@@ -775,12 +806,8 @@ class Base():
         self._pr0(f'Save FFT blocks          : {self._savefft}')
         self._pr0(f'Reuse FFT blocks         : {self._reuse_blocks}')
 
-        if self._isrealx and not self._fullspectrum:
-            self._pr0(f'Spectrum type: one-sided (real-valued signal)')
-        elif not self._isrealx and self._fullspectrum:
-            self._pr0(f'Spectrum type: full (complex-valued signal)')
-        else:
-            self._pr0(f'*WARNING* Using full spectrum with real-valued signal or one-sided spectrum with complex-valued signal')
+        spectrum = 'full' if self._fullspectrum else 'one-sided'
+        self._pr0(f'Spectrum type: {spectrum} (real-valued signal)')
 
         self._pr0(f'------------------------------------')
         self._pr0(f'')

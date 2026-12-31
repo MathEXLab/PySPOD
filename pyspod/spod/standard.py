@@ -218,25 +218,22 @@ class Standard(Base):
         self._pr0(f'- M computation: {time.time() - st} s.')
         st = time.time()
 
-        ## compute eigenvalues and eigenvectors
-        L, V = la.eig(M)
-        L = np.real_if_close(L, tol=1000000)
+        # Each weighted Gram matrix is Hermitian. Retain an orthonormal
+        # eigenbasis even within a cluster of equal positive energies.
+        L, V = la.eigh(M)
         del M
+        L = L[:, ::-1].copy()
+        V = V[:, :, ::-1]
 
-
-        # reorder eigenvalues and eigenvectors
-        for f, Lf in enumerate(L):
-            idx = np.argsort(Lf)[::-1]
-            L[f,:] = L[f,idx]
-            vf = V[f,...]
-            vf = vf[:,idx]
-            V[f] = vf
+        # A direction below the numerical rank of the Gram matrix cannot
+        # be normalized reliably. Use a separate relative scale per bin.
+        cutoff = self._n_blocks * np.finfo(L.dtype).eps * L[:, :1]
+        L[L <= cutoff] = 0
+        L_diag_inv = np.zeros_like(L)
+        np.divide(1., np.sqrt(L) * np.sqrt(self._n_blocks),
+                  out=L_diag_inv, where=L > 0)
         self._pr0(f'- Eig computation: {time.time() - st} s.')
         st = time.time()
-
-        # compute spatial modes for given frequency
-        L_diag = np.sqrt(self._n_blocks) * np.sqrt(L)
-        L_diag_inv = 1. / L_diag
 
         if not self._savefreq_disk2:
             for f in range(0,self._n_freq):
@@ -368,7 +365,7 @@ class Standard(Base):
 
         self._scale_one_sided_energy(L)
 
-        self._eigs = np.abs(L)
+        self._eigs = L
 
     def _get_block(self, start, end):
         if isinstance(self.data, dict):
