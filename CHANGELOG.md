@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Mode and frequency selection
+
+- Both coefficient methods use the requested zero-based `freq_idx` and
+  `modes_idx` in order, including single indices. Alternatively, pass both
+  period bounds to use the inclusive range of nearest bins. The exact
+  selection is saved in `params_coeffs.yaml`. Use different `savedir` values
+  to keep multiple selections with the same frequency endpoints.
+- Orthogonality checks now accept scalar indices as well as single-item lists.
+
 ### Convolution coefficients and reconstruction
 
 - Recompute convolution coefficients and reconstructions from the original

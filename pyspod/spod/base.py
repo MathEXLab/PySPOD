@@ -651,12 +651,12 @@ class Base():
 
 
     def compute_coeffs_op(self, data, results_dir, modes_idx=None,
-        tol=1e-10, svd=True, T_lb=None, T_ub=None):
+        tol=1e-10, svd=True, T_lb=None, T_ub=None, freq_idx=None):
         '''
         See method implementation in the spod.utils module.
         '''
         file_coeffs, coeffs_dir = utils_spod.compute_coeffs_op(\
-            data, results_dir=self._savedir_sim, modes_idx=modes_idx,
+            data, results_dir=results_dir, modes_idx=modes_idx, freq_idx=freq_idx,
             tol=tol, svd=svd, T_lb=T_lb, T_ub=T_ub, comm=self._comm)
         self._file_coeffs = file_coeffs
         self._coeffs_dir = coeffs_dir
@@ -672,7 +672,7 @@ class Base():
                 'Coeffs not computed; you need to run `compute_coeffs_op`.')
         else:
             file_recons, coeffs_dir = utils_spod.compute_reconstruction(\
-                coeffs_dir=self._coeffs_dir, time_idx=time_idx, comm=self._comm)
+                coeffs_dir=coeffs_dir, time_idx=time_idx, comm=self._comm)
         self._file_recons = file_recons
         self._coeffs_dir = coeffs_dir
         return file_recons, coeffs_dir
