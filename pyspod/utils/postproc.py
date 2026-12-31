@@ -1316,31 +1316,6 @@ def plot_compare_time_series(
     plt.legend([label1, label2], loc=legendLocation, fontsize=18)
     _save_show_plots(filename, path, plt)
 
-def plot_training_histories(
-    loss, val_loss, figsize=(12,8), path='CWD', filename=None):
-    '''
-    Plot training history of training used in emulation.
-
-    :param numpy.ndarray loss: training loss.
-    :param numpy.ndarray val_loss: validation loss.
-    :param tuple(int,int) figsize: size of the figure (width,height).
-        Default is (12,8).
-    :param str path: if specified, the plot is saved at `path`. Default is CWD.
-    :param str filename: if specified, the plot is saved at `filename`.
-        Default is None.
-    '''
-    fig = plt.figure(figsize=figsize)
-    ax = plt.gca()
-    ax.tick_params(axis='both', which='major', labelsize=18)
-    plt.plot(loss, color='black')
-    plt.plot(val_loss, color = 'gray')
-    # plt.title('model loss')
-    plt.tight_layout(pad=3.)
-    plt.ylabel('loss', fontsize=20)
-    plt.xlabel('epoch', fontsize=20)
-    plt.legend(['train', 'validation'], loc='upper right', fontsize=18)
-    _save_show_plots(filename, path, plt)
-
 # ---------------------------------------------------------------------------
 
 
