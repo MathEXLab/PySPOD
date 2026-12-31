@@ -317,15 +317,13 @@ def compute_coeffs_conv(
     utils_par.pr0(f'- data and time mean: {time.time() - st} s.', comm)
     st = time.time()
 
-    ## get modes
-    # phir = _get_modes(results_dir, n_freq_r,
-    #     freq_idx, max_axis, xsize, n_modes_save, dt_complex, comm)
-    phir = np.empty([n_freq, xsize, n_modes_save], dtype=dt_complex)
-    for i_freq in freq_idx:
+    # Keep the same spatial, frequency, mode ordering as reconstruction.
+    # Conjugate each column once for the sliding inner products.
+    phir = np.empty((xsize, n_freq_r, n_modes_save), dtype=dt_complex)
+    for j, i_freq in enumerate(freq_idx):
         phi = post.get_modes_at_freq(results_dir, freq_idx=i_freq)
         phi = utils_par.distribute_dimension(phi, max_axis, comm)
-        phi = np.reshape(phi,[xsize,n_modes_save])
-        phir[i_freq,...] = phi
+        phir[:, j, :] = phi.reshape(xsize, n_modes_save).conj()
     utils_par.pr0(f'- retrieved modes: {time.time() - st} s.', comm)
     st = time.time()
 
@@ -334,9 +332,6 @@ def compute_coeffs_conv(
     z = np.zeros([int(np.ceil(n_dft/2)), xsize])
     data = np.concatenate((z, data, z), axis=0)
     win_corr_fac = n_dft / win_weight;
-
-    # siom.savemat(os.path.join(CWD, 'X_tcoeffs.mat'), {'X': data})
-    # siom.savemat(os.path.join(CWD, 'P_tcoeffs.mat'), {'P': phir})
 
     ## create coeffs folder
     coeffs_dir = os.path.join(results_dir, f'coeffs_{f_idx_lb}_{f_idx_ub}')
@@ -364,51 +359,23 @@ def compute_coeffs_conv(
         else:
             corr = 1
 
-        # ## loop over freqs and modes
-        # for j in freq_idx:
-        #     for l in range(0,3):
-        #         p_tmp = np.squeeze(phir[j,:,l]).conj().T
-        #         x_tmp = (Q_blk[j,:] * np.squeeze(weights)).T
-        #         p_tmp = p_tmp[None,...]
-        #         x_tmp = x_tmp[...,None]
-        #         coeffs[j,i,l] = corr * (p_tmp @ x_tmp)
-        #         print(f'{coeffs.shape = :}')
-        #         print(f'{x_tmp.shape = :}')
-        #         print(f'{p_tmp.shape = :}')
-        #         print(f'{phir.shape = :}')
-        #         print(f'{Q_blk.shape = :}')
+        coeffs[:, i, :] = corr * np.einsum(
+            'sfm,fs->fm', phir, Q_blk * weights[:, 0])
 
-        ## loop over freqs and modes
-        p_tmp = np.squeeze(phir).conj().T
-        x_tmp = (Q_blk * np.squeeze(weights))
-        # p_tmp = p_tmp[None,...]
-        # x_tmp = x_tmp[...]
-        # print(f'{coeffs.shape = :}')
-        # print(f'{x_tmp.shape = :}')
-        # print(f'{p_tmp.shape = :}')
-        # print(f'{phir.shape = :}')
-        # print(f'{Q_blk.shape = :}')
-        coeffs[:,i,:] = corr * np.einsum('ij,kji->ik', x_tmp, p_tmp)
+    # The weighted spatial inner product spans every partition.
+    coeffs = utils_par.allreduce(coeffs, comm)
     utils_par.pr0(f'- calculation expansion coeffs done: '
                   f'{time.time() - st} s.', comm)
     st = time.time()
-    utils_par.barrier(comm)
-    # siom.savemat(os.path.join(CWD, 'a_tcoeffs.mat'), {'a': coeffs})
     del data, weights
 
-    ## save auxiliary files
+    # Undo the conjugation used for analysis before saving the synthesis basis.
+    np.conjugate(phir, out=phir)
     file_phir = os.path.join(coeffs_dir, 'modes_r.npy')
     file_lt_mean = os.path.join(coeffs_dir, 'ltm.npy')
-    shape_tmp = (*xshape_nv,n_freq_r,n_modes_save)
-    shape_phir = [*shape_tmp]
-    shape_lt_mean = [*xshape_nv]
-    if comm:
-        shape_phir[max_axis] = -1
-        shape_lt_mean[max_axis] = -1
-    phir.shape = shape_tmp
-    lt_mean.shape = xshape_nv
+    phir = phir.reshape(*xshape_nv, n_freq_r, n_modes_save)
     utils_par.npy_save(comm, file_phir, phir, axis=max_axis)
-    utils_par.npy_save(comm, file_lt_mean, lt_mean, axis=max_axis)
+    utils_par.npy_save(comm, file_lt_mean, lt_mean.reshape(xshape_nv), axis=max_axis)
     utils_par.barrier(comm)
     del lt_mean, phir
 
@@ -430,7 +397,9 @@ def compute_coeffs_conv(
     params['freq_idx_ub'] = int(f_idx_ub)
     params['max_axis' ] = int(max_axis)
     path_params_coeffs = os.path.join(coeffs_dir, 'params_coeffs.yaml')
-    with open(path_params_coeffs, 'w') as f: yaml.dump(params, f)
+    if rank == 0:
+        with open(path_params_coeffs, 'w') as f:
+            yaml.dump(params, f)
     utils_par.pr0(f'- saving completed: {time.time() - st} s.'  , comm)
     utils_par.pr0(f'-----------------------------------------'  , comm)
     utils_par.pr0(f'Coefficients saved in folder: {file_coeffs}', comm)

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Convolution coefficients and reconstruction
+
+- Recompute convolution coefficients and reconstructions from the original
+  fit. Previous versions mixed spatial and frequency indices in `modes_r.npy`
+  and saved only rank zero's coefficient contributions in MPI runs.
+  Single-mode fits now retain the mode dimension during convolution.
+
 ### Confidence intervals in both solvers
 
 - `conf_level` now sets the nominal coverage of a two-sided interval.
