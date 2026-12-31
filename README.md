@@ -56,6 +56,15 @@ equivalent noise bandwidth, `sum(w**2) / (time_step * sum(w)**2)`, where
 `w` is the window. For a Hamming window this bandwidth exceeds the bin
 spacing, so the raw sum over bins need not equal the data variance.
 
+### Numerical rank of batch modes
+
+At each frequency the batch solver treats energies at or below
+`n_blocks * eps * largest_energy` as unresolved. Here `eps` is machine
+epsilon for the Gram matrix precision. Their saved mode columns and
+energies are zero so that the file shapes stay fixed. Check orthogonality
+only among positive-energy modes. When energies coincide, compare the
+whole weighted subspace because the basis within it can rotate.
+
 ## Normalization in SPOD
 
 Both options default to `False`. They act independently.
