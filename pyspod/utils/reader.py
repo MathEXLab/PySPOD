@@ -14,6 +14,22 @@ except:
 import h5py
 
 
+_COMPLEX_INPUT = ("PySPOD requires real-valued snapshots. A complex input dtype "
+                  "is unsupported, including with fullspectrum=True. "
+                  "Pass the real part explicitly only if it is the intended observable.")
+
+
+def _is_complex_dtype(dtype):
+    # MATLAB and NetCDF may store a complex number as a compound pair.
+    dtype = np.dtype(dtype)
+    return dtype.kind == 'c' or dtype.names in (('real', 'imag'), ('r', 'i'))
+
+
+def require_real_snapshots(data):
+    if _is_complex_dtype(data.dtype):
+        raise ValueError(_COMPLEX_INPUT)
+
+
 ########################################################################################
 # 1-stage reader
 ########################################################################################
@@ -35,6 +51,8 @@ class reader_1stage():
         # calculate the total number of timesteps and assert that all files have the same spatial shape
         tmp_shape = None
         for d in data_list:
+            # Check every source before a real buffer receives any values.
+            require_real_snapshots(d)
             if tmp_shape is not None:
                 assert d.shape[1:] == tmp_shape[1:], 'All datasets must have the same spatial shape'
             tmp_shape = d.shape
@@ -57,7 +75,7 @@ class reader_1stage():
         self._shape = x_tmp.shape
         self._xdim = x_tmp[0,...,0].ndim
         self._xshape = x_tmp[0,...,0].shape
-        self._is_real = np.isreal(x_tmp).all()
+        self._is_real = True
         self._max_axis = np.argmax(self._shape[1:])
         del x_tmp
         del data
@@ -163,14 +181,14 @@ class reader_1stage():
 #   each process has complete data for a subset of space.
 #
 ########################################################################################
-def _inspect_file_metadata(filename, variable):
+def _inspect_file_metadata(filename, variables):
     with xr.open_dataset(filename, cache=False) as dataset:
-        data = dataset[variable]
-        shape = data.shape
-        dtype = data.dtype
+        shape = dataset[variables[0]].shape
+        complex_input = any(_is_complex_dtype(dataset[var].dtype) for var in variables)
 
     size_gb = os.path.getsize(filename) / 1024 / 1024 / 1024
-    return shape, dtype, size_gb
+    return shape, complex_input, size_gb
+
 
 class reader_2stage():
     def __init__(self, data_list, xdim, dtype, comm, nv, variables, nreaders = None, nchunks = 3, nblocks = 3):
@@ -212,8 +230,8 @@ class reader_2stage():
         count, start = utils_par.blockdist(len(data_list), comm.size, comm.rank)
         for i in range(start, start + count):
             f = data_list[i]
-            file_shape, file_dtype, file_size = _inspect_file_metadata(f, variables[0])
-            local_infos.append((f, file_shape, str(file_dtype), file_size))
+            file_shape, complex_input, file_size = _inspect_file_metadata(f, variables)
+            local_infos.append((f, file_shape, complex_input, file_size))
 
         # Gather metadata on rank 0
         all_infos = comm.gather(local_infos, root=0)
@@ -226,7 +244,7 @@ class reader_2stage():
             nt = 0
             shape = None
             
-            for f, file_shape, file_dtype, file_size in infos:
+            for f, file_shape, complex_input, file_size in infos:
                 # Make sure that all files have the same spatial shape
                 if shape is not None:
                     assert file_shape[1:] == shape[1:], f'File {f} has different shape than the previous ones'
@@ -236,7 +254,7 @@ class reader_2stage():
                 self._file_time[f] = (nt, nt + file_shape[0])
                 nt += file_shape[0]
         
-                if file_dtype != 'float32' and file_dtype != 'float64':
+                if complex_input:
                     self._is_real = False
         
                 self._files_size += file_size
@@ -244,7 +262,9 @@ class reader_2stage():
             self._shape = (nt,) + shape[1:] + (self._nv,)
 
         self._shape     = comm.bcast(self._shape,     root=0)
-        self._is_real   = comm.bcast(self._is_real,   root=0)
+        self._is_real = comm.bcast(self._is_real, root=0)
+        if not self._is_real:
+            raise ValueError(_COMPLEX_INPUT)
         self._file_time = comm.bcast(self._file_time, root=0)
 
         if comm.rank == 0:
@@ -529,17 +549,16 @@ class reader_mat():
                 self._files_size += os.path.getsize(f)/1024/1024/1024 # GB
 
 
-            # check the first file to find dimensions
-            f = h5py.File(data_list[0], "r")
-            group_key = list(f.keys())[0]
-            data = f.get(group_key)
-            if data.dtype != 'float32' and data.dtype != 'float64':
-                self._is_real = False
+            # Inspect metadata without reading a full snapshot.
+            with h5py.File(data_list[0], "r") as f:
+                data = f[next(iter(f))]
+                self._is_real = not _is_complex_dtype(data.dtype)
+                self._shape = (nt, *data.shape[1:], data.shape[0])
 
-            self._shape = (nt, data.shape[1], data.shape[2], data.shape[3], data.shape[0])
-
-        self._shape     = comm.bcast(self._shape,    root=0)
-        self._is_real   = comm.bcast(self._is_real,  root=0)
+        self._shape = comm.bcast(self._shape, root=0)
+        self._is_real = comm.bcast(self._is_real, root=0)
+        if not self._is_real:
+            raise ValueError(_COMPLEX_INPUT)
         self._max_axes  = np.array([1,0]) # time is the first dimension (not listed), then nvar, then the spatial dimension
 
         nchunks = 0
@@ -554,7 +573,7 @@ class reader_mat():
 
         self._nchunks = comm.bcast(nchunks, root=0)
 
-        self._nx = np.product(self._shape[1:-1])
+        self._nx = np.prod(self._shape[1:-1])
         self._dim = len(self._shape)
         self._xdim = self._dim-2
         self._xshape = self._shape[1:-1]
@@ -586,6 +605,7 @@ class reader_mat():
 
         input_data = np.zeros((n_dist_time,n_all_xyz,self._nv),dtype=self._dtype)
 
+        complex_input = False
         for f in self._files:
             d_js = cum_t
             d_je = d_js + 1 # one step per file
@@ -597,6 +617,9 @@ class reader_mat():
                 with h5py.File(f, "r") as ff:
                     group_key = list(ff.keys())[0]
                     data = ff.get(group_key)
+                    if _is_complex_dtype(data.dtype):
+                        complex_input = True
+                        break
                     data = np.array(data)
                     data = np.transpose(data, axes=[1, 2, 3, 0])
 
@@ -608,6 +631,11 @@ class reader_mat():
                     cum_read += 1
 
             cum_t = cum_t + 1 # one step per file
+
+        # A later snapshot may have a different dtype. Fail collectively
+        # before any rank enters the point-to-point redistribution.
+        if comm.allreduce(complex_input, op=MPI.LOR):
+            raise ValueError(_COMPLEX_INPUT)
 
         # redistribute the data using MPI - gather all times for a spatial slice
         #

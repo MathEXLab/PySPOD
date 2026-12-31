@@ -36,6 +36,16 @@ To see how to use the **PySPOD** package, you can look at the [**Tutorials**](tu
 
 For additional information, you can also consult the PySPOD website: [**http://www.mathexlab.com/PySPOD/**](http://www.mathexlab.com/PySPOD/).
 
+## Input snapshots
+
+Supply real-valued snapshots to both SPOD solvers and to the time
+coefficient routines. Arrays with a complex dtype are rejected, even
+if their imaginary part is initially zero. If the real part is the
+physical quantity of interest, select it explicitly before fitting.
+The `fullspectrum` option controls which frequency bins are retained.
+Fourier coefficients, SPOD modes and reconstruction coefficients can
+still be complex.
+
 ## Interpreting SPOD eigenvalues
 
 Each row of `eigs` contains the modal energies at one frequency. Both

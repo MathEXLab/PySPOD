@@ -806,12 +806,8 @@ class Base():
         self._pr0(f'Save FFT blocks          : {self._savefft}')
         self._pr0(f'Reuse FFT blocks         : {self._reuse_blocks}')
 
-        if self._isrealx and not self._fullspectrum:
-            self._pr0(f'Spectrum type: one-sided (real-valued signal)')
-        elif not self._isrealx and self._fullspectrum:
-            self._pr0(f'Spectrum type: full (complex-valued signal)')
-        else:
-            self._pr0(f'*WARNING* Using full spectrum with real-valued signal or one-sided spectrum with complex-valued signal')
+        spectrum = 'full' if self._fullspectrum else 'one-sided'
+        self._pr0(f'Spectrum type: {spectrum} (real-valued signal)')
 
         self._pr0(f'------------------------------------')
         self._pr0(f'')
