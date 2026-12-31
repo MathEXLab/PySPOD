@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Single-precision oblique projection
+
+- With `dtype='single'`, oblique projection now forms and solves the
+  weighted normal equations in double precision to avoid amplifying
+  roundoff in redundant bases. MPI reductions of these products use
+  twice as many bytes. Saved single-precision coefficients keep their
+  original type. Both pseudoinverse paths use a numerical rank floor.
+
 ### Mode and frequency selection
 
 - Both coefficient methods use the requested zero-based `freq_idx` and

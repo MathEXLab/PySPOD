@@ -485,74 +485,37 @@ def _compute_rec_conv(phir, coeffs, lt_mean, time_idx, comm=None):
 
 def _oblique_projection(phir, weights, data, tol, svd=False,
     dtype='double', comm=None):
-    '''Compute oblique projection for time coefficients.'''
-    ## get dtypes
-    dt_float, dt_complex = _get_dtype(dtype)
-    data = data.T
-    M = phir.conj().T @ (weights * phir)
-    Q = phir.conj().T @ (weights * data)
-    del weights, data, phir
+    """Solve the weighted normal equations for the time coefficients."""
+    _, dt_complex = _get_dtype(dtype)
+    if dt_complex == np.complex64:
+        # The default cutoff is smaller than single-precision roundoff.
+        # Widen the weighted products *before* summation, including MPI.
+        # Work in spatial chunks to avoid a second full-size double basis.
+        n_columns = phir.shape[1]
+        M = np.zeros((n_columns, n_columns), dtype=np.complex128)
+        Q = np.zeros((n_columns, len(data)), dtype=np.complex128)
+        chunk = 4096
+        for start in range(0, len(phir), chunk):
+            rows = slice(start, start + chunk)
+            block = phir[rows].astype(np.complex128)
+            weighted = block.conj().T * weights[rows].T
+            M += weighted @ block
+            Q += weighted @ data[:, rows].T
+    else:
+        M = phir.conj().T @ (weights * phir)
+        Q = phir.conj().T @ (weights * data.T)
+
     M = utils_par.allreduce(data=M, comm=comm)
     Q = utils_par.allreduce(data=Q, comm=comm)
-    coeffs = np.zeros([Q.shape[1], Q.shape[0]])
+    # Apply the same relative numerical rank cutoff in both solvers.
+    cutoff = max(tol, M.shape[0] * np.finfo(M.real.dtype).eps)
     if svd:
-        u, l, v = np.linalg.svd(M)
-        l_inv = np.zeros([len(l),len(l)], dtype=dt_complex)
-        l_max = np.max(l)
-        for i in range(len(l)):
-            if (l[i] > tol * l_max):
-                l_inv[i,i] = 1 / l[i]
-        M_inv = (v.conj().T @ l_inv) @ u.conj().T
-        coeffs = M_inv @ Q
-        del u, l, v
-        del l_inv
-        del l_max
-        del M_inv
-        del Q, M
+        u, s, vh = np.linalg.svd(M, full_matrices=False)
+        active = s > cutoff * s[0]
+        coeffs = (vh[active].conj().T / s[active]) @ (u[:, active].conj().T @ Q)
     else:
-        M_inv = np.linalg.pinv(M, tol)
-        coeffs = M_inv @ Q
-        del M_inv
-        del Q, M
-
-    return coeffs
-
-
-# def _oblique_projection(phir, weights, data, tol, svd=False,
-#     dtype='double', comm=None):
-#     '''Compute oblique projection for time coefficients.'''
-#     ## get dtypes
-#     dt_float, dt_complex = _get_dtype(dtype)
-#     data = data.T
-#     M = phir.conj().T @ (weights * phir)
-#     Q = phir.conj().T @ (weights * data)
-#     print(f'{M.shape = :}')
-#     print(f'{Q.shape = :}')
-#     sys.exit(2)
-#     del weights, data, phir
-#     M = utils_par.allreduce(data=M, comm=comm)
-#     Q = utils_par.allreduce(data=Q, comm=comm)
-#     coeffs = np.zeros([Q.shape[1], Q.shape[0]])
-#     if svd:
-#         u, l, v = np.linalg.svd(M)
-#         l_inv = np.zeros([len(l),len(l)], dtype=dt_complex)
-#         l_max = np.max(l)
-#         for i in range(len(l)):
-#             if (l[i] > tol * l_max):
-#                 l_inv[i,i] = 1 / l[i]
-#         M_inv = (v.conj().T @ l_inv) @ u.conj().T
-#         coeffs = M_inv @ Q
-#         del u, l, v
-#         del l_inv
-#         del l_max
-#         del M_inv
-#         del Q, M
-#     else:
-#         M_inv = np.linalg.pinv(M, tol)
-#         coeffs = M_inv @ Q
-#         del M_inv
-#         del Q, M
-#     return coeffs
+        coeffs = np.linalg.pinv(M, rcond=cutoff) @ Q
+    return coeffs.astype(dt_complex, copy=False)
 
 
 def _hamming_window(N):
