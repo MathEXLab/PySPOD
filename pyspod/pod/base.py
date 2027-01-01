@@ -412,7 +412,7 @@ class Base():
         ## save weights
         shape = [*self._xshape,self._nv]
         if self._comm: shape[self._max_axis] = -1
-        self._weights.shape = shape
+        self._weights = self._weights.reshape(shape)
         utils_par.npy_save(
             self._comm, path_weights, self._weights, axis=self._max_axis)
         # save params; eigs and freq

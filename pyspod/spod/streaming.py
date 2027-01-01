@@ -233,7 +233,7 @@ class Streaming(Base):
             if self._comm:
                 shape[self._max_axis] = -1
             phif = phi[f,...]
-            phif.shape = shape
+            phif = phif.reshape(shape)
             utils_par.npy_save(
                 self._comm, path_modes, phif, axis=self._max_axis)
 

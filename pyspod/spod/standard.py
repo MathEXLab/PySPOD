@@ -109,7 +109,7 @@ class Standard(Base):
                         path = os.path.join(self._blocks_folder, file)
                         shape = [*self._xshape]
                         if self._comm: shape[self._max_axis] = -1
-                        Q_blk_hat_fr.shape = shape
+                        Q_blk_hat_fr = Q_blk_hat_fr.reshape(shape)
                         utils_par.npy_save(
                             self._comm, path, Q_blk_hat_fr,
                             axis=self._max_axis)
@@ -254,7 +254,7 @@ class Standard(Base):
                     if comm:
                         shape[self._max_axis] = -1
 
-                    phi.shape = shape
+                    phi = phi.reshape(shape)
                     utils_par.npy_save(self._comm, p_modes, phi, axis=self._max_axis)
 
                 self._pr0(

@@ -747,8 +747,8 @@ class Base():
         else:
             shape = [*self._xshape,self._nv]
             if self._comm: shape[self._max_axis] = -1
-        self._weights.shape = shape
-        self._lt_mean.shape = shape
+        self._weights = self._weights.reshape(shape)
+        self._lt_mean = self._lt_mean.reshape(shape)
         md = self._max_axis
         utils_par.npy_save(self._comm, path_weights, self._weights, axis=md)
         utils_par.npy_save(self._comm, path_lt_mean, self._lt_mean, axis=md)

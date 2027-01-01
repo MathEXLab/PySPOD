@@ -439,7 +439,7 @@ def compute_reconstruction(
     shape = [*xshape_nv, len(time_idx)]
     if comm:
         shape[max_axis] = -1
-    Q_rec.shape = shape
+    Q_rec = Q_rec.reshape(shape)
     Q_rec = np.moveaxis(Q_rec, -1, 0)
     utils_par.npy_save(comm, file_dynamics, Q_rec, axis=max_axis+1)
     utils_par.pr0(f'- data saved: {time.time() - st} s.'         , comm)

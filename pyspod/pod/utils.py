@@ -108,8 +108,8 @@ def compute_coeffs_op(data, results_dir, modes_idx=None,
     if comm:
         shape_phir[max_axis] = -1
         shape_lt_mean[max_axis] = -1
-    phir.shape = shape_tmp
-    lt_mean.shape = xshape_nv
+    phir = phir.reshape(shape_tmp)
+    lt_mean = lt_mean.reshape(xshape_nv)
     utils_par.npy_save(comm, file_phir, phir, axis=max_axis)
     utils_par.npy_save(comm, file_lt_mean, lt_mean, axis=max_axis)
     utils_par.pr0(f'- /O: {time.time() - s0} s.', comm)
@@ -214,7 +214,7 @@ def compute_reconstruction(
     shape = [*xshape_nv,len(time_idx)]
     if comm:
         shape[max_axis] = -1
-    Q_reconstructed.shape = shape
+    Q_reconstructed = Q_reconstructed.reshape(shape)
     Q_reconstructed = np.moveaxis(Q_reconstructed, -1, 0)
     utils_par.npy_save(comm, file_dynamics, Q_reconstructed, axis=max_axis+1)
     utils_par.pr0(f'- data saved: {time.time() - st} s.'         , comm)
