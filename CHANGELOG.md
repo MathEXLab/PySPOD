@@ -19,6 +19,14 @@
   to keep multiple selections with the same frequency endpoints.
 - Orthogonality checks now accept scalar indices as well as single-item lists.
 
+### Reconstruction times
+
+- With `time_idx=None`, POD and SPOD now reconstruct the first, middle
+  (index `nt // 2`) and last snapshots. One or two snapshots are each
+  returned once. Previously the preview used the remainder modulo two
+  for the middle index, which could repeat a frame or fail for a single
+  snapshot. Explicit selections, including repeated indices, are unchanged.
+
 ### Convolution coefficients and reconstruction
 
 - Recompute convolution coefficients and reconstructions from the original

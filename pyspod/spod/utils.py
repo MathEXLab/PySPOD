@@ -352,13 +352,15 @@ def compute_coeffs_conv(
 
 
 def compute_reconstruction(
-    coeffs_dir, time_idx, coeffs=None, savedir=None, filename=None,
+    coeffs_dir, time_idx=None, coeffs=None, savedir=None, filename=None,
     dtype='double', comm=None):
     '''
     Reconstruct original data through oblique projection.
 
     :param str coeffs_dir: path to coefficients folder.
-    :param list time_idx: ids of times to be used for building reconstruction.
+    :param time_idx: Snapshot indices or a sampling keyword. By default,
+        reconstruct the first, middle (index ``nt // 2``) and last snapshots.
+        For one or two snapshots, reconstruct each once.
     :param list coeffs: coefficients. Default is None.
     :param str savedir: path where to save the data. Default is None.
     :param str filename: filename to use for saving reconstruction.
@@ -404,7 +406,7 @@ def compute_reconstruction(
     # get time snapshots to be reconstructed
     nt = coeffs.shape[1]
     if time_idx is None:
-        time_idx = [0,nt%2,nt-1]
+        time_idx = list(range(nt)) if nt < 3 else [0, nt // 2, nt - 1]
     elif isinstance(time_idx, str):
         if   time_idx.lower() == 'all'      : time_idx = np.arange(0, nt)
         elif time_idx.lower() == 'half'     : time_idx = np.arange(0, nt, 2)
