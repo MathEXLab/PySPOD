@@ -136,6 +136,9 @@ on Python 3.11 and 3.14 on macOS. Weekly and manual runs also test Python
 3.12 and 3.13 on macOS. Python 3.15 has an experimental Linux check for
 the serial core.
 
+The full test suite and tutorials use datasets from `tests/data`. To run them,
+check out the matching Git tag. The distribution archives omit these datasets.
+
 From the top directory of a checkout, install the serial package with
 
 ```bash
