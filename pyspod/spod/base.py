@@ -882,7 +882,7 @@ class Base():
         if t_end is None: t_end = data.shape[0]
         d = data[t_0:t_end,...]
         if self._nv == 1 and (d.ndim != self._xdim + 2):
-            d = d[...,np.newaxis]
+            d = np.expand_dims(d, axis=-1)
         return d
 
     # --------------------------------------------------------------------------

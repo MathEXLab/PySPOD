@@ -321,16 +321,16 @@ class reader_2stage():
 
             if read_cnt > 0:
                 with xr.open_dataset(k, cache=False, decode_times=False) as d:
-                    first_var = list(d[self._variables[0]].dims)[0]
-                    time_from = d[first_var].values[read_js-cum_t]
-                    time_to = d[first_var].values[read_je-cum_t-1] # .sel uses inclusive indexing on both ends!
-
-                    with d.sel({first_var: slice(time_from,time_to)},drop=True) as dvars:
-                        for idx, var in enumerate(self._variables):
-                            vals = dvars[var].values
-                            input_data[cum_read:cum_read+read_cnt,:,idx] = vals.reshape(vals.shape[0],-1)#.copy()
-                            del vals
-                        cum_read = cum_read + read_cnt
+                    # The MPI partition uses positions with an exclusive stop.
+                    time_dim = d[self._variables[0]].dims[0]
+                    span = slice(read_js - d_js, read_je - d_js)
+                    dvars = d.isel({time_dim: span})
+                    for idx, var in enumerate(self._variables):
+                        vals = dvars[var].values
+                        input_data[cum_read:cum_read+read_cnt, :, idx] = vals.reshape(
+                            read_cnt, n_all_xyz)
+                        del vals
+                    cum_read += read_cnt
 
             cum_t = cum_t + (v[1]-v[0])
 
