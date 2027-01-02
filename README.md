@@ -30,7 +30,10 @@ In this package we implement two versions of SPOD, both available as **parallel 
   - **spod_standard**: this is the **batch** algorithm as described in [(Schmidt and Towne, 2019)](https://doi.org/10.1017/jfm.2018.283).
   - **spod_streaming**: that is the **streaming** algorithm presented in [(Schmidt and Towne, 2019)](https://doi.org/10.1017/jfm.2018.283).
 
-We additionally implement the calculation of time coefficients and the reconstruction of the data, given a set of modes $\phi$ and coefficients *a*, as explained in [(Chu and Schmidt, 2021)](10.1007/s00162-021-00588-6) and [(Nekkanti and Schmidt, 2021)](https://doi.org/10.1017/jfm.2021.681). The library comes with a package to emulating the reduced space, that is to forecasting the time coefficients using neural networks, as described in [Lario et al., 2022](https://doi.org/10.1016/j.jcp.2022.111475).
+PySPOD computes time coefficients and reconstructs data from the modes and
+coefficients using methods described by [Chu and Schmidt (2021)](https://doi.org/10.1007/s00162-021-00588-6)
+and [Nekkanti and Schmidt (2021)](https://doi.org/10.1017/jfm.2021.681).
+You can use the coefficients as inputs to a separate forecasting model.
 
 To see how to use the **PySPOD** package, you can look at the [**Tutorials**](tutorials/README.md).
 
@@ -144,13 +147,17 @@ python -m pip install .
 
 For parallel runs, install [Open MPI](https://www.open-mpi.org) or
 [MPICH](https://www.mpich.org) and run `python -m pip install '.[mpi]'`.
-The optional `ai` extra installs TensorFlow for neural network emulation.
-This extra currently requires NumPy below 2.6 because TensorFlow 2.22.1
-fails to import with NumPy 2.6. Core and MPI installations can use NumPy 2.6.
 
 To run the serial tests, install `.[test]` and run `python -m pytest tests/`.
-To include emulation tests, install `.[test,ai]`. The CI workflow runs those
-tests separately on Linux with Python 3.11 and 3.14 and on macOS with Python 3.12.
+
+### Neural network emulation
+
+The LSTM examples from [Lario et al. (2022)](https://doi.org/10.1016/j.jcp.2022.111475)
+have moved to the **PySPOD-emulation** research companion.
+The [original jet examples](https://github.com/MathEXLab/PySPOD/tree/47baf6fb869fe02e390c644e1c10c2b948d3ba71/tutorials/fluidmechanics)
+and [climate examples](https://github.com/MathEXLab/PySPOD/tree/47baf6fb869fe02e390c644e1c10c2b948d3ba71/tutorials/climate/MJO)
+remain available in the project history.
+See the [migration notes](CHANGELOG.md#neural-network-emulation) for the changed imports.
 
 ## Recent works with **PySPOD**
 
@@ -158,7 +165,7 @@ Please, [contact me](mailto:gianmarco.mengaldo@gmail.com) if you used PySPOD for
 
 - D.J. Lusher, A. Sansica, N.D. Sandham, J. Meng, B. Siklosi, A. Hashimoto. [OpenSBLI v3.0: High-fidelity multi-block transonic aerofoil CFD simulations using domain specific languages on GPUs](http://doi.org/10.1016/j.cpc.2024.109406) Computer Physics Communications (2025).
 - D.J. Lusher, A. Sansica, A. Hashimoto. [Implicit large eddy simulations of three-dimensional turbulent transonic buffet on wide-span infinite wings](https://doi.org/10.1017/jfm.2025.48) Journal of Fluid Mechanics (2025).
-- A. Lario, R. Maulik, G. Rozza, G. Mengaldo, [Neural-Network learning of SPOD latent space](https://doi.org/10.1016/j.jcp.2022.111475), Journal of Computational Physics (2022).
+- A. Lario, R. Maulik, O.T. Schmidt, G. Rozza, G. Mengaldo, [Neural-network learning of SPOD latent dynamics](https://doi.org/10.1016/j.jcp.2022.111475), Journal of Computational Physics (2022).
 
 ## Authors and contributors
 

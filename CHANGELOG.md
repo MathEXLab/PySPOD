@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Neural network emulation
+
+- The `ai` extra, `pyspod.emulation` and the training history plotting
+  helper have moved out of the core distribution. POD and SPOD still
+  compute coefficients and reconstruct fields with the same interfaces.
+- For current workflows, install the **PySPOD-emulation** research companion
+  separately. Import `Neural_Nets` from `pyspod_emulation.neural_nets` and
+  `plot_training_histories` from `pyspod_emulation.plotting`.
+- To run existing scripts with their old imports, use a separate environment
+  with the [last integrated source](https://github.com/MathEXLab/PySPOD/tree/37a1e1a5b4a8b368046036e078cc907d5d1712fd)
+  and install `.[ai]` from that checkout. For the paper, start with the
+  [2022 examples](https://github.com/MathEXLab/PySPOD/tree/47baf6fb869fe02e390c644e1c10c2b948d3ba71/tutorials/fluidmechanics).
+
 ### Single-precision oblique projection
 
 - With `dtype='single'`, oblique projection now forms and solves the
