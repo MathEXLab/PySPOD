@@ -50,6 +50,12 @@ class Standard(Base):
         self._pr0(f'Calculating temporal DFT (parallel)')
         self._pr0(f'------------------------------------')
 
+        # Match the reader's distribution axis. Keep the original on-disk
+        # layout for a single field and retain all variables otherwise.
+        block_shape = (self._nx,) if self._reader._flattened else tuple(self._xshape)
+        if self._nv > 1:
+            block_shape += (self._nv,)
+
         # check if blocks are already saved in memory
         blocks_present = False
         if self._reuse_blocks:
@@ -63,7 +69,7 @@ class Standard(Base):
         if blocks_present:
             # load blocks if present
             Q_hats = {}
-            size_qhat = [*self._xshape, self._n_blocks]
+            size_qhat = (*block_shape, self._n_blocks)
             for f in range(self._n_freq):
                 Q_hats[f] = np.empty(size_qhat, dtype=self._complex)
 
@@ -72,7 +78,15 @@ class Standard(Base):
                 for i_freq in range(0, self._n_freq):
                     file = f'fft_block{i_blk:08d}_freq{i_freq:08d}.npy'
                     path = os.path.join(self._blocks_folder, file)
-                    Q_hats[i_freq][...,i_blk] = np.load(path)
+                    block = np.load(path)
+                    if (self._reader._flattened and self._nv == 1
+                            and block.shape == self._xshape):
+                        # Older single-field caches used the full spatial grid.
+                        block = block.reshape(block_shape)
+                    if block.shape != block_shape:
+                        raise ValueError(f'Incompatible FFT block {path}: expected '
+                                         f'{block_shape}, got {block.shape}')
+                    Q_hats[i_freq][...,i_blk] = block
             for f in range(self._n_freq):
                 Q_hats[f] = utils_par.distribute_dimension(
                     data=Q_hats[f], max_axis=self._max_axis, comm=self._comm)
@@ -107,7 +121,7 @@ class Standard(Base):
                         Q_blk_hat_fr = Q_blk_hat[i_freq,:]
                         file = f'fft_block{i_blk:08d}_freq{i_freq:08d}.npy'
                         path = os.path.join(self._blocks_folder, file)
-                        shape = [*self._xshape]
+                        shape = list(block_shape)
                         if self._comm: shape[self._max_axis] = -1
                         Q_blk_hat_fr = Q_blk_hat_fr.reshape(shape)
                         utils_par.npy_save(

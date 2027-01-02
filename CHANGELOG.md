@@ -47,6 +47,14 @@
   arrays. Earlier fits could cast away the imaginary component and continue.
   A full spectrum of real input remains supported.
 
+### FFT block storage
+
+- Batch SPOD can save and reuse Fourier blocks for multiple variables.
+  Single-field grid inputs keep their original cache layout. Set
+  `reuse_blocks=True` with `savefft=False` to read a complete cache
+  without writing new blocks. Use a separate results directory whenever
+  the input or FFT settings change.
+
 ### Batch SPOD modes
 
 - Batch SPOD now uses a Hermitian eigensolver for orthogonal directions at

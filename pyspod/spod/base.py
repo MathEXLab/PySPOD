@@ -538,11 +538,9 @@ class Base():
                 os.makedirs(self._modes_dir)
 
         ## create folder to save fft blocks
-        if self._savefft:
-            self._blocks_folder = os.path.join(self._savedir_sim, 'blocks')
-            if self._rank == 0:
-                if not os.path.exists(self._blocks_folder):
-                    os.makedirs(self._blocks_folder)
+        self._blocks_folder = os.path.join(self._savedir_sim, 'blocks')
+        if self._savefft and self._rank == 0:
+            os.makedirs(self._blocks_folder, exist_ok=True)
 
         # compute min/max/total problem size
         pb_size_min_max_total = self.get_sizes()
