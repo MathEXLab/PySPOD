@@ -392,7 +392,8 @@ class Base():
                 'Coeffs not computed; you need to run `compute_coeffs_op`.')
         else:
             file_recons, coeffs_dir = utils_pod.compute_reconstruction(\
-                coeffs_dir=self._coeffs_dir, coeffs=coeffs, time_idx=time_idx,
+                coeffs_dir=self._coeffs_dir if coeffs_dir is None else coeffs_dir,
+                coeffs=coeffs, time_idx=time_idx,
                 comm=self._comm)
         self._file_recons = file_recons
         self._coeffs_dir = coeffs_dir

@@ -40,3 +40,23 @@ def test_explicit_times(reconstruct):
                                ([4, 2, 4], [4, 2, 4])]:
         expected = (2 * np.array(indices) + 3)[:, None, None]
         np.testing.assert_array_equal(reconstruct(6, time_idx=selection), expected)
+
+
+def test_empty_history(reconstruct):
+    with pytest.raises(ValueError, match="at least one snapshot"):
+        reconstruct(0)
+
+
+def test_pod_preview_uses_requested_folder(tmp_path):
+    from pyspod.pod.standard import Standard
+
+    data = np.random.default_rng(551).normal(size=(10, 3, 5))
+    params = dict(n_space_dims=2, n_variables=1, time_step=1, n_modes_save=3,
+                  savedir=str(tmp_path))
+    model = Standard(params).fit(data)
+    model.compute_coeffs_op(data, model._savedir_sim)
+    other = data[:1] + 100
+    _, folder = pod.compute_coeffs_op(other, model._savedir_sim, savedir="other")
+    path, used = model.compute_reconstruction(folder)
+    assert used == folder
+    np.testing.assert_allclose(np.load(path), other[..., None])

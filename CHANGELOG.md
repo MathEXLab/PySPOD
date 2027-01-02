@@ -25,7 +25,10 @@
   (index `nt // 2`) and last snapshots. One or two snapshots are each
   returned once. Previously the preview used the remainder modulo two
   for the middle index, which could repeat a frame or fail for a single
-  snapshot. Explicit selections, including repeated indices, are unchanged.
+  snapshot. Empty coefficient histories now raise a clear error.
+  Explicit selections, including repeated indices, are unchanged.
+- POD reconstruction uses the requested coefficient folder, even if
+  the last set of coefficients was saved elsewhere.
 
 ### Convolution coefficients and reconstruction
 

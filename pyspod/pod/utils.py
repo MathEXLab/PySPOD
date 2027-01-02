@@ -175,6 +175,8 @@ def compute_reconstruction(
 
     # get time snapshots to be reconstructed
     nt = coeffs.shape[1]
+    if nt == 0:
+        raise ValueError('Reconstruction requires at least one snapshot.')
     if time_idx is None:
         time_idx = list(range(nt)) if nt < 3 else [0, nt // 2, nt - 1]
     elif isinstance(time_idx, str):
