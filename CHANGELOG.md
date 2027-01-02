@@ -46,6 +46,8 @@
 - POD and SPOD can add the variable axis to a single-field xarray slice
   in `get_data` (Tutorial 2). The two-stage MPI reader now selects NetCDF
   snapshots by position, including files without time coordinates.
+  It aligns named dimensions to the first field before flattening the grid
+  and preserves repeated files in the requested order.
 
 - SPOD fitting and coefficient routines now reject complex-valued snapshot
   arrays. Earlier fits could cast away the imaginary component and continue.

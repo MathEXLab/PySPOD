@@ -182,12 +182,22 @@ class reader_1stage():
 #
 ########################################################################################
 def _inspect_file_metadata(filename, variables):
-    with xr.open_dataset(filename, cache=False) as dataset:
-        shape = dataset[variables[0]].shape
+    with xr.open_dataset(filename, cache=False, decode_times=False) as dataset:
+        first = dataset[variables[0]]
+        dims = first.dims
+        shape = first.shape
+        for var in variables[1:]:
+            if set(dataset[var].dims) != set(first.dims):
+                raise ValueError(f'{var} must have the same dimensions as {variables[0]}')
         complex_input = any(_is_complex_dtype(dataset[var].dtype) for var in variables)
 
     size_gb = os.path.getsize(filename) / 1024 / 1024 / 1024
-    return shape, complex_input, size_gb
+    return shape, complex_input, size_gb, dims
+
+
+def _needs_padding(count):
+    """Use a derived MPI type when a transfer would exceed the MPI-3 limit."""
+    return MPI.VERSION < 4 and count >= np.iinfo(np.int32).max
 
 
 class reader_2stage():
@@ -199,9 +209,8 @@ class reader_2stage():
         self._comm = comm
         self._data_list = data_list
         self._nv = nv
-        self._file_time = {}
+        self._file_time = []
         self._shape = None
-        self._max_axes = None
         self._variables = variables
         self._nreaders = min(nreaders,comm.size) if nreaders else comm.size
         self._nchunks = nchunks
@@ -214,66 +223,59 @@ class reader_2stage():
         assert variables is not None, 'Variable(s) has to be provided for the 2-stage reader'
         assert isinstance(variables,list), 'Variable(s) has to be provided as a list'
 
-        # data_list should be a list of filenames
-        if comm.rank == 0:
-            for f in data_list:
-                # check if file exists
-                assert os.path.isfile(f), f'File {f} does not exist'
+        if len(variables) != nv or not variables:
+            raise ValueError('Provide one variable name for each input field.')
+        self._max_axes = np.array([1, 0])
 
-        self._max_axes = np.array([1,0]) # time is the first dimension (not listed), then nvar, then the spatial dimension
+        # Check metadata on the owning rank and share any error before
+        # starting the point-to-point exchanges in get_data_for_time.
+        count, start = utils_par.blockdist(len(data_list), comm.size, comm.rank)
+        local_infos = []
+        error = None
+        for f in data_list[start:start + count]:
+            try:
+                local_infos.append((f, *_inspect_file_metadata(f, variables)))
+            except (KeyError, OSError, ValueError) as exc:
+                error = f'Cannot read {f}: {exc}'
+                break
+
         nt = 0
         shape = None
-                
-        local_infos = []
-
-        # Distribute files across reader ranks
-        count, start = utils_par.blockdist(len(data_list), comm.size, comm.rank)
-        for i in range(start, start + count):
-            f = data_list[i]
-            file_shape, complex_input, file_size = _inspect_file_metadata(f, variables)
-            local_infos.append((f, file_shape, complex_input, file_size))
-
-        # Gather metadata on rank 0
-        all_infos = comm.gather(local_infos, root=0)
-
-        if comm.rank == 0:
-            infos = []
-            for rank_infos in all_infos:
-                infos.extend(rank_infos)
-
-            nt = 0
-            shape = None
-            
-            for f, file_shape, complex_input, file_size in infos:
-                # Make sure that all files have the same spatial shape
-                if shape is not None:
-                    assert file_shape[1:] == shape[1:], f'File {f} has different shape than the previous ones'
-
-                shape = file_shape
-
-                self._file_time[f] = (nt, nt + file_shape[0])
-                nt += file_shape[0]
-        
+        spatial_dims = None
+        for message, infos in comm.allgather((error, local_infos)):
+            if message:
+                raise ValueError(message)
+            for f, file_shape, complex_input, file_size, dims in infos:
+                # The first field is time-first. Use its spatial order across
+                # files, even when two axes of equal length are permuted.
+                if spatial_dims is None:
+                    spatial_dims = dims[1:]
+                if set(dims[1:]) == set(spatial_dims):
+                    sizes = dict(zip(dims, file_shape))
+                    dims = (dims[0], *spatial_dims)
+                    file_shape = tuple(sizes[dim] for dim in dims)
+                if shape is not None and file_shape[1:] != shape[1:]:
+                    raise ValueError(f'File {f} has a different spatial shape')
                 if complex_input:
-                    self._is_real = False
-        
+                    raise ValueError(_COMPLEX_INPUT)
+                shape = file_shape
+                self._file_time.append((f, nt, nt + shape[0], dims))
+                nt += shape[0]
                 self._files_size += file_size
-        
-            self._shape = (nt,) + shape[1:] + (self._nv,)
 
-        self._shape     = comm.bcast(self._shape,     root=0)
-        self._is_real = comm.bcast(self._is_real, root=0)
-        if not self._is_real:
-            raise ValueError(_COMPLEX_INPUT)
-        self._file_time = comm.bcast(self._file_time, root=0)
+        if nt == 0:
+            raise ValueError('At least one input snapshot is required.')
+        self._shape = (nt,) + shape[1:] + (self._nv,)
+        if self._nblocks < 1:
+            raise ValueError('nblocks must be positive.')
+        self._nblocks = min(self._nblocks, nt)
 
         if comm.rank == 0:
-            assert nt >= self._nchunks*self._nblocks, f'Number of chunks {self._nchunks} and blocks {self._nblocks} is too large for the nt ({nt}) (nt must be equal at least self._nchunks*self._nblocks)'
             mb_per_chunk_per_reader = 256
             item_size = np.dtype(self._dtype).itemsize
             size_per_ts = np.prod(self._shape[1:])*item_size/1024/1024
             nchunks = int((nt*size_per_ts)/comm.size/mb_per_chunk_per_reader)
-            nchunks = max(nchunks,1)
+            nchunks = max(1, min(nchunks, nt // self._nblocks))
             print(f'I/O: Using {nchunks} chunks ({mb_per_chunk_per_reader} MB per chunk per reader)')
 
         self._nchunks = comm.bcast(nchunks, root=0)
@@ -286,6 +288,8 @@ class reader_2stage():
         utils_par.pr0(f'--- init finished in {time.time()-st:.2f} s', comm)
 
     def get_data_for_time(self, ts, te):
+        if not 0 <= ts <= te <= self.nt:
+            raise ValueError(f'Invalid snapshot interval [{ts}, {te}) for {self.nt} snapshots')
         stime = time.time()
 
         comm = self._comm
@@ -304,17 +308,10 @@ class reader_2stage():
         n_dist_xyz, _ = utils_par.blockdist(n_all_xyz, mpi_size, mpi_rank)
         self._local_shape = n_dist_xyz
 
-        cum_t = 0
         cum_read = 0
-
         input_data = np.zeros((n_dist_time,n_all_xyz,self._nv),dtype=self._dtype)
 
-        for k, v in self._file_time.items():
-            d_js = cum_t
-            d_je = d_js + (v[1]-v[0])
-
-            assert d_js == v[0], 'cumulative time read should be equal to the #ts before the current file'
-
+        for k, d_js, d_je, dims in self._file_time:
             read_js = max(d_js, js)
             read_je = min(d_je, je)
             read_cnt = read_je - read_js
@@ -322,17 +319,15 @@ class reader_2stage():
             if read_cnt > 0:
                 with xr.open_dataset(k, cache=False, decode_times=False) as d:
                     # The MPI partition uses positions with an exclusive stop.
-                    time_dim = d[self._variables[0]].dims[0]
                     span = slice(read_js - d_js, read_je - d_js)
-                    dvars = d.isel({time_dim: span})
+                    dvars = d.isel({dims[0]: span})
                     for idx, var in enumerate(self._variables):
-                        vals = dvars[var].values
+                        # Match named axes before flattening each spatial field.
+                        vals = dvars[var].transpose(*dims).values
                         input_data[cum_read:cum_read+read_cnt, :, idx] = vals.reshape(
                             read_cnt, n_all_xyz)
                         del vals
                     cum_read += read_cnt
-
-            cum_t = cum_t + (v[1]-v[0])
 
         utils_par.pr0(f'\t\t I/O took {time.time()-stime} seconds', comm)
 
@@ -345,10 +340,7 @@ class reader_2stage():
         max_dist_xyz, _ = utils_par.blockdist(n_all_xyz, mpi_size, 0) # proc 0 has the largest number of elements
         max_dist_time = comm.allreduce(n_dist_time, op=MPI.MAX)
 
-        use_padding = False if MPI.VERSION >= 4 or max_dist_time*mpi_size*max_dist_xyz*self._nv < np.iinfo(np.int32).max else True
-
-        nreqs = 1024
-        recvcounts = np.zeros(mpi_size)
+        use_padding = _needs_padding(max_dist_time * mpi_size * max_dist_xyz * self._nv)
         reqs = []
 
         # mpi4py with MPI >= 4 does not have the limitation of INT32_MAX elements
@@ -359,7 +351,7 @@ class reader_2stage():
             ztime = time.time()
             s_msgs = {}
 
-            offset = np.zeros(mpi_size+1, dtype=np.int32)
+            offset = np.zeros(mpi_size+1, dtype=np.int64)
             for irank in range(mpi_size):
                 nt,           _ = utils_par.blockdist(te-ts, self._nreaders, irank) # time (distributed on the reader)
                 offset[irank+1] = offset[irank] + nt
@@ -372,7 +364,8 @@ class reader_2stage():
 
             data = np.zeros((te-ts, self._local_shape, self._nv),dtype=self._dtype)
             for irank in range(mpi_size):
-                reqs.append(comm.Irecv([data[offset[irank]:,:,:],mpi_dtype], source=irank))
+                target = data[offset[irank]:offset[irank+1]]
+                reqs.append(comm.Irecv([target, mpi_dtype], source=irank))
 
             for irank in range(mpi_size):
                 s_msg = [s_msgs[irank], mpi_dtype]
@@ -390,6 +383,9 @@ class reader_2stage():
 
             ztime = time.time()
             s_msgs = {}
+            nreqs = 1024
+            t_waitall = 0.
+            recvcounts = np.empty(mpi_size, dtype=np.int64)
 
             for irank in range(mpi_size):
                 nt,                _ = utils_par.blockdist(te-ts, self._nreaders, irank) # time (distributed on the reader)
